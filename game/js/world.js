@@ -145,7 +145,7 @@ for (const s of [1, -1]) {
 { let n = 0; while (n < 15) { const x = rr(-205, 205), z = rr(-68, 68); if (!clear(x, z, 5) || Math.abs(x - roadX(z)) < 9 || gapAt(x) < 7 || obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.br + 7)) continue; hulk(x, z, rr(0, 6.28), n < 5); n++; } }
 
 const mSteel = mat({ vc: 1, metal: .45, rough: .62 }), mConc = mat({ vc: 1, det: DET.conc, metal: 0, rough: .92, scale: .25, rust: 0x5d5042, dust: .6, heat: .15 }), mCorr = mat({ vc: 1, det: DET.corr, metal: .4, rough: .6, scale: .2, bump: .05, wear: 1.25 });
-scene.add(...steel.chunks(mSteel, 60), ...conc.chunks(mConc, 60), ...corr.chunks(mCorr, 60));
+scene.add(...steel.chunks(mSteel, 60), ...conc.chunks(mConc, 60), ...corr.chunks(mCorr, 60)); for (const b of [steel, conc, corr]) b.p = b.n = b.c = b.e = null; // the merged copies are all that is needed now
 
 // ---------- crushable props: drums, blasted trees, barbed wire
 export class Prop { constructor(set, i, x, z, r, h, kind) { Object.assign(this, { set, i, x, z, r, h, kind, y: ground(x, z), live: 1, vx: 0, vz: 0, vy: 0, tilt: 0, dir: 0, moving: 0, yaw: rr(0, 6) }); this.write(); } write() { const m = new T.Matrix4(), q = new T.Quaternion().setFromAxisAngle(V(Math.cos(this.dir), 0, -Math.sin(this.dir)), this.tilt).multiply(new T.Quaternion().setFromAxisAngle(V(0, 1, 0), this.yaw)); if (this.kind == 'wire') q.setFromAxisAngle(V(0, 1, 0), this.yaw); m.compose(V(this.x, this.live ? this.y + (this.kind == 'drum' ? .45 * Math.abs(Math.cos(this.tilt)) + .3 * Math.abs(Math.sin(this.tilt)) : 0) : -50, this.z), q, V(1, this.kind == 'wire' ? 1 - this.tilt * .55 : 1, 1)); this.set.setMatrixAt(this.i, m); this.set.instanceMatrix.needsUpdate = true; } }
@@ -166,10 +166,11 @@ export class Prop { constructor(set, i, x, z, r, h, kind) { Object.assign(this, 
 
 // ---------- light
 export const sun = new T.DirectionalLight(0xffd2a0, 5.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .06; scene.add(sun, sun.target);
-export function aimSun(p, r) { const c = sun.shadow.camera; if (c.right !== r) { c.left = c.bottom = -r; c.right = c.top = r; c.near = 1; c.far = 380; c.updateProjectionMatrix(); } const s = r * 2 / 2048 * 4; sun.target.position.set(Math.round(p.x / s) * s, 0, Math.round(p.z / s) * s); sun.position.copy(sun.target.position).addScaledVector(SUN, 170); sun.target.updateMatrixWorld(); }
+export function aimSun(p, r) { const c = sun.shadow.camera; if (c.right !== r) { c.left = c.bottom = -r; c.right = c.top = r; c.near = 1; c.far = 380; c.updateProjectionMatrix(); } const s = r * 2 / 2048 * 4; sun.target.position.set(Math.round(p.x / s) * s, 0, Math.round(p.z / s) * s); sun.position.copy(sun.target.position).addScaledVector(SUN, 170); sun.target.updateMatrixWorld(); sun.updateMatrixWorld(); }
 scene.add(new T.HemisphereLight(0xc4a88c, 0x3a2a1c, .72));
 export function skyEnv(renderer) { const s = new T.Scene(), m = new T.Mesh(new T.SphereGeometry(10, 32, 16), new T.ShaderMaterial({ side: T.BackSide, uniforms: { s: { value: SUN } }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 d;uniform vec3 s;void main(){vec3 v=normalize(d);vec3 c=mix(vec3(.62,.45,.29),vec3(.42,.38,.33),smoothstep(0.,.8,v.y));c=mix(c,vec3(.16,.11,.07),smoothstep(.02,-.25,v.y));c+=vec3(1.,.75,.45)*(pow(max(dot(v,s),0.),24.)*3.);gl_FragColor=vec4(c,1.);}' })); s.add(m); const p = new T.PMREMGenerator(renderer); scene.environment = p.fromScene(s, .03).texture; scene.environmentIntensity = .42; }
 
+scene.traverse(o => { if (o.isMesh) { o.updateMatrix(); o.matrixAutoUpdate = false; } }); scene.matrixWorldAutoUpdate = false; // refreshed once per frame in main.js, not once per camera
 // ---------- queries
 export function rayStatic(o, d, max, skipLow = 0) {
   let best = max, hit = null; const n = V();

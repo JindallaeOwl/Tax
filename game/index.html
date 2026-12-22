@@ -3,8 +3,24 @@
 <head>
 <meta charset="utf-8">
 <title>전차</title>
-<meta name="claude:search" content="A playable 3D tank game in the browser. The player crews a heavy near-future diesel tank from inside its turret, watching the battlefield through CRT screens, and can switch to a high quarter-view drone feed. Gritty olive steel, analog gauges, sandstorm haze, a ruined refinery and simulated explosions. Also: tank simulator, 탱크 게임, 전차 게임.">
+<meta name="claude:search" content="A playable 3D tank game in the browser. The player crews a heavy near-future diesel tank from inside its turret, watching the battlefield through CRT screens, and can switch to a high quarter-view drone feed. Gritty olive steel, analog gauges, sandstorm haze, a trench front line and simulated explosions. Also: tank simulator, 탱크 게임, 전차 게임.">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<link rel="modulepreload" href="js/util.js">
+<link rel="modulepreload" href="js/world.js">
+<link rel="modulepreload" href="js/fx.js">
+<link rel="modulepreload" href="js/view.js">
+<link rel="modulepreload" href="js/combat.js">
+<link rel="modulepreload" href="js/cockpit.js">
+<link rel="modulepreload" href="js/audio.js">
+<link rel="modulepreload" href="js/sculpt.js">
+<link rel="modulepreload" href="js/tank.js">
+<link rel="modulepreload" href="js/three.module.min.js">
+<link rel="modulepreload" href="js/three.core.min.js">
+<link rel="preload" as="fetch" crossorigin href="tex/lightA.jpg">
+<link rel="preload" as="fetch" crossorigin href="tex/lightB.jpg">
+<link rel="preload" as="fetch" crossorigin href="tex/density.webp">
+<link rel="preload" as="fetch" crossorigin href="tex/motion.webp">
+<link rel="preload" as="fetch" crossorigin href="tex/sculpt.json">
 <style>
 @font-face{font-family:Crt;src:url(fonts/crt.woff2) format("woff2")}
 @font-face{font-family:Panel;font-weight:400;src:url(fonts/panel.woff2) format("woff2")}

@@ -10,11 +10,14 @@ export function seeded(s) { return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t
 export const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 
 const hash = (x, y) => { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263); h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+// lattice values are looked up, not rehashed: the detail textures sample the same few thousand points millions of times
+const LAT = new Float64Array(65536); for (let i = 0; i < 65536; i++) LAT[i] = hash(i >> 8, i & 255);
+const lat = (x, y) => (x | y) >= 0 && x < 256 && y < 256 ? LAT[x << 8 | y] : hash(x, y);
 // value noise; p > 0 makes it tile every p cells
 export function noise(x, y, p = 0) {
-  const i = Math.floor(x), j = Math.floor(y); let u = x - i, v = y - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
-  const w = p ? n => ((n % p) + p) % p : n => n;
-  return lerp(lerp(hash(w(i), w(j)), hash(w(i + 1), w(j)), u), lerp(hash(w(i), w(j + 1)), hash(w(i + 1), w(j + 1)), u), v);
+  let i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, I = i + 1, J = j + 1; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+  if (p) { i = ((i % p) + p) % p; I = ((I % p) + p) % p; j = ((j % p) + p) % p; J = ((J % p) + p) % p; }
+  const a = lat(i, j), b = lat(i, J), c = a + (lat(I, j) - a) * u; return c + (b + (lat(I, J) - b) * u - c) * v;
 }
 export function fbm(x, y, o = 4, p = 0) { let r = 0, a = .5, n = 0; for (let i = 0; i < o; i++) { r += a * noise(x + i * 17 * (p ? 0 : 1), y, p); n += a; x *= 2; y *= 2; p *= 2; a *= .5; } return r / n; }
 

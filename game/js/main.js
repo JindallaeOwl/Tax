@@ -7,7 +7,7 @@ import * as CK from './cockpit.js';
 import * as SND from './audio.js';
 import * as SC from './sculpt.js';
 const { P, game, enemies } = G, canvas = document.getElementById('c'), qp = new URLSearchParams(location.search);
-const R = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.shadowMap.autoUpdate = false; R.outputColorSpace = T.LinearSRGBColorSpace; R.info.autoReset = false;
+const R = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.shadowMap.autoUpdate = false; R.outputColorSpace = T.LinearSRGBColorSpace; R.info.autoReset = false; R.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
 let Q = +(qp.get('q') || .85), adaptive = !qp.get('q'), width = 1, height = 1;
 const cSight = new T.PerspectiveCamera(30, 1.6, .3, 900), cFront = new T.PerspectiveCamera(34, 3.4, .3, 500), cRear = new T.PerspectiveCamera(58, 1.35, .3, 400), cQ = new T.PerspectiveCamera(32, 1.6, 4, 700);
 const vS = new View(960, 672), vF = new View(512, 150, 0, 0), vR = new View(320, 236, 0, 0); let vQ = new View(16, 16);
@@ -75,7 +75,7 @@ export function frame(now) {
   const real = (now - last) / 1000 || .016; last = now; const dt = Math.min(.05, real); fr++; tick += dt; U.uTime.value = tick; sim(dt);
   if (adaptive && fr > 90 && document.visibilityState == 'visible') { slow = lerp(slow, real, .03); if (fr % 120 == 0) { if (slow > .0225 && Q > .42) { if (rose) wait = Math.min(32, wait * 2); rose = false; calm = 0; Q = Math.max(.4, Q - .12); quality(); } else if (slow < .0185 && Q < 1) { if (++calm >= wait) { calm = 0; rose = true; Q = Math.min(1, Q + .06); quality(); } } else calm = 0; } } else slow = .016;
   if (pend > 0) { pend -= dt; sig = Math.min(1, sig + dt * 9); if (pend <= 0) { pend = 0; cam1 = !cam1; game.view1 = cam1; if (!cam1) { orbit = yaw + .62; quarterCam(1); const p = proj(P.aimP.clone(), cQ); if (p) cur = [clamp(p[0], -.8, .8), clamp(p[1], -.8, .8)]; } } } else sig = Math.max(0, sig - dt * 4.2);
-  SND.frame({ rpm: P.rpm, load: Math.max(Math.abs(P.mv.thr), Math.abs(P.mv.steer) * .5) * (P.rpm > .2 ? 1 : 0), speed: P.mv.v, servo: P.mv.tv, power: P.sw.bat, cockpit: cam1, warn: P.fire > 0 && P.alive });
+  W.scene.updateMatrixWorld(); SND.frame({ rpm: P.rpm, load: Math.max(Math.abs(P.mv.thr), Math.abs(P.mv.steer) * .5) * (P.rpm > .2 ? 1 : 0), speed: P.mv.v, servo: P.mv.tv, power: P.sw.bat, cockpit: cam1, warn: P.fire > 0 && P.alive });
   const m = P.mv.m; U.uThermal.value = P.therm ? 1 : 0; U.uCut.value = 0; R.shadowMap.needsUpdate = fr % 2 == 0 || fr < 8; const g = CK.oS; const ui = { help: help || !started, started, yaw, gun: null, err: P.err, range: P.range, cur, obj: null };
   if (cam1) {
     W.aimSun(_a.copy(P.mv.pos).addScaledVector(sd, 45), 95); m.tur.localToWorld(cSight.position.copy(m.sight)); cSight.position.y += (Math.random() - .5) * game.shake * .05; cSight.rotation.set(pitch + (Math.random() - .5) * game.shake * .012, yaw, P.mv.roll * .25, 'YXZ'); cSight.fov = damp(cSight.fov, [30, 15, 7.5][P.mag], 14, dt); vS.render(R, cSight); CK.sight.u.tV.value = vS.out.texture; ui.gun = proj(gunP, cSight); ui.iff = iff(cSight); CK.drawSight(ui);
@@ -87,7 +87,7 @@ export function frame(now) {
   }
 }
 (async () => {
-  await Promise.all([document.fonts.load('20px Crt', '가A'), document.fonts.load('400 20px Panel', 'A'), FX.load(), document.fonts.load('400 20px Panel', 'A'), SC.load()]); CK.build(); W.skyEnv(R); CK.env(R); CK.refresh(); G.spawn(); resize(); addEventListener('resize', resize); for (let i = 0; i < 60; i++) FX.update(.1, P.mv.pos);
+  await Promise.all([document.fonts.load('20px Crt', '가A'), document.fonts.load('400 20px Panel', 'A'), FX.load(), document.fonts.load('400 20px Panel', 'A'), SC.load()]); CK.build(); W.skyEnv(R); CK.env(R); CK.refresh(); G.spawn(); resize(); W.scene.updateMatrixWorld(true); await Promise.all([R.compileAsync(W.scene, cSight), R.compileAsync(CK.scene, CK.cam), R.compileAsync(FX.fxScene, cSight)]); addEventListener('resize', resize); for (let i = 0; i < 60; i++) FX.update(.1, P.mv.pos);
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); setTimeout(() => location.reload(), 500); });
   self.tank = { P, game, enemies, G, W, FX, CK, K, frame, sim, get view1() { return cam1; }, set view1(v) { cam1 = v; if (!v) { orbit = yaw + .62; quarterCam(1); } }, set yaw(v) { yaw = v; }, set pitch(v) { pitch = v; }, begin, R, get Q() { return Q; }, set help(v) { help = v; }, set cur(v) { cur = v; }, setLast(t) { last = t; } };
   if (!qp.has('manual')) R.setAnimationLoop(frame); document.documentElement.dataset.ready = 1;
