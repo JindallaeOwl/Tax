@@ -23,6 +23,7 @@ export function piece(P, hx, hy, hz, x, y, z, q, col) {
 }
 // hand an instance of a standing structure over to the simulation
 export function adopt(m, i, hx, hy, hz, p, q) { const b = body(m, i, hx, hy, hz, p.x, p.y, p.z, q); b.big = false; return b; }
+export function drop(b) { b.gone = 1; const k = bodies.indexOf(b); if (k >= 0) { bodies[k] = bodies.at(-1); bodies.pop(); } }
 // waking a piece also wakes whatever was resting on it, so nothing is left hanging in the air
 function wake(b) { if (!b.sleep) return; b.sleep = b.calm = 0; b.t = Math.min(b.t, 8); const R = b.r + 1; for (const o of bodies) if (o.sleep && !o.cr && o.y > b.y + .08 && Math.abs(o.x - b.x) < R + o.hz && Math.abs(o.z - b.z) < R + o.hz && o.y - b.y < R + .5) wake(o); }
 const wakeNear = (x, z, r) => { for (const o of bodies) if (o.sleep && !o.cr && Math.hypot(o.x - x, o.z - z) < r) { o.sleep = o.calm = 0; o.t = Math.min(o.t, 8); } };
@@ -110,7 +111,7 @@ function against(mv, b) {
       if (!b.sq) { b.sq = 1; const j = [0, 1, 2].reduce((p, c) => Math.abs(B[c].y) > Math.abs(B[p].y) ? c : p); b.up = j; _q.setFromUnitVectors(_t.copy(B[j]), _c.set(0, Math.sign(B[j].y) || 1, 0)); b.q.premultiply(_q).normalize(); wake(b); mv.vy += .09 * Math.min(1, Math.abs(mv.v) / 5); mv.pv += rnd(-.03, .03); mv.rv += (dx * cs - dz * sn > 0 ? 1 : -1) * .03; mv.v *= .996; if (Math.random() < .35) dust(b.x, g + .3, b.z, .4); }
       const k = ['hx', 'hy', 'hz'][b.up]; b[k] = room / 2; b.y = g + room / 2; b.vx = b.vy = b.vz = b.wx = b.wy = b.wz = 0; b.sleep = 1; if (room < .13) { b.cr = 1; for (const q of ['hx', 'hy', 'hz']) if (q != k) b[q] *= 1.08; } write(b); } return; }
   }
-  for (const f of F) { const d = depth(b, f); if (!d) continue; if (b.big) { if (!b.done) { b.done = 1; broken.push(b); } return; } wake(b);
+  for (const f of F) { if (mv.off && f != F[0]) break; const d = depth(b, f); if (!d) continue; if (b.big) { if (!b.done) { b.done = 1; broken.push(b); } return; } wake(b);
     b.x += N.x * (d + .004); b.y += N.y * (d + .004); b.z += N.z * (d + .004); b.on++; if (N.y > .5) b.deck = 1;
     _c.set(b.x - f.c.x, b.y - f.c.y, b.z - f.c.z); _l.copy(f.c); for (let k = 0; k < 3; k++) _l.addScaledVector(f.a[k], clamp(_c.dot(f.a[k]), -f.h[k], f.h[k])); _l.x -= b.x; _l.y -= b.y; _l.z -= b.z; const l = _l.length(), m = Math.hypot(b.hx, b.hy, b.hz); if (l > m) _l.multiplyScalar(m / l);
     const px = tx + mv.w * dz, pz = tz - mv.w * dx; b.vx -= px; b.vz -= pz; contact(b, _l.x, _l.y, _l.z, N.x, N.y, N.z, .1, .5); b.vx += px; b.vz += pz; if (Math.abs(N.y) < .5) mv.v -= Math.sign(mv.v) * Math.min(Math.abs(mv.v), .15 / b.im * DT); /* friction of the load being pushed */ mv.touch = 1; }
