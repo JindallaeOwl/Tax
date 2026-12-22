@@ -13,6 +13,7 @@ function noise(dst, t, dur, f0, f1, vol, type = 'lowpass', q = .7, atk = .002) {
 function tone(dst, t, dur, f0, f1, vol, type = 'sine') { const o = A.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(10, f1), t + dur); const g = A.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g).connect(dst); o.start(t); o.stop(t + dur + .02); }
 const far = p => { const l = listener(); return Math.hypot(p.x - l[0], p.y - l[1], p.z - l[2]); };
 const S = {
+  crumble(t, k, d) { const v = 1.1 * k / (1 + d / 40); noise(ext, t, 1.1, 900, 110, v); for (let i = 0; i < 7; i++) noise(ext, t + .04 + i * rnd(.05, .13), rnd(.05, .14), rnd(700, 2600), 200, v * rnd(.2, .6), 'bandpass', 1.2); tone(ext, t, .4, 64, 26, v * .8); },
   cannon(t) { noise(comp, t, .09, 9000, 900, 1.1); noise(comp, t, 1.5, 1300, 45, 1.25); tone(comp, t, .75, 105, 24, 1.35); tone(inn, t + .02, .35, 310, 190, .22, 'triangle'); noise(inn, t + .05, .4, 3000, 700, .16, 'bandpass', 2); },
   shot(t, k, d) { const v = 1.1 / (1 + d / 60); noise(ext, t, 1.1, 1800 / (1 + d / 120), 60, v); tone(ext, t, .5, 95, 30, v); },
   boom(t, k, d) { const v = 1.9 * k / (1 + d / 45); noise(ext, t, 2.6 + k, 1500 / (1 + d / 130), 36, v, 'lowpass', .5, .006); tone(ext, t, 1.1, 70, 20, v * 1.1); noise(ext, t + .12, 1.8, 420, 90, v * .4, 'bandpass', 1); },

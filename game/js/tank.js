@@ -1,4 +1,5 @@
 import { T, V, mat, Batch, clamp, lerp, damp, toward, wrap, rnd, loft, cbox, DET } from './util.js';
+import * as WR0 from './wreck.js';
 import { scene, ground, pushOut, props, BX, BZ } from './world.js';
 import * as FX from './fx.js';
 const NW = 7, WZ = i => -2.75 + i * .92, WR = .38, LN = 88;
@@ -60,7 +61,7 @@ const _q = new T.Quaternion(), _e = new T.Euler(), _m = new T.Matrix4(), _o = {}
 export class Mover {
   constructor(model, x, z, yaw, o = {}) { Object.assign(this, { m: model, x, z, yaw, v: 0, w: 0, y: ground(x, z), vy: 0, pitch: 0, pv: 0, roll: 0, rv: 0, thr: 0, steer: 0, brake: 0, power: 1, trkL: 1, trkR: 1, sL: 0, sR: 0, vL: 0, vR: 0, acc: 0, tyaw: 0, tv: 0, el: 0, ev: 0, turRate: .85, rec: 0, bump: 0, max: o.max ?? 15, dust: 0, pos: V(), quat: new T.Quaternion(), dq: V() }); this.tl = new FX.Trail(.62, o.trail ?? 420); this.tr = new FX.Trail(.62, o.trail ?? 420); this.pose(); }
   fwd(o = V()) { return o.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
-  step(dt) { const n = Math.ceil(dt / (this.far ? .017 : .009)); for (let i = 0; i < n; i++) this.sub(dt / n); this.collide(); this.pose(); this.gd = (this.gd || 0) + dt; if (!this.far || (this.gn = (this.gn || 0) + 1) % 3 == 0) { this.gear(this.gd); this.gd = 0; } }
+  step(dt) { this.sdt = dt; const n = Math.ceil(dt / (this.far ? .017 : .009)); for (let i = 0; i < n; i++) this.sub(dt / n); this.collide(); this.pose(); this.gd = (this.gd || 0) + dt; if (!this.far || (this.gn = (this.gn || 0) + 1) % 3 == 0) { this.gear(this.gd); this.gd = 0; } }
   sub(dt) {
     const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw), va = Math.abs(this.v), tk = (this.trkL + this.trkR) / 2;
     const want = this.thr * this.max * (this.thr < 0 ? .45 : 1); let a = 0; if (this.thr) a = Math.sign(this.thr) * Math.min(3.1, 30 / Math.max(va, 1)) * this.power * (.25 + .75 * tk) * clamp(Math.abs(want - this.v) / 2) * (Math.sign(want - this.v) == Math.sign(this.thr) ? 1 : 0);
@@ -71,7 +72,7 @@ export class Mover {
     this.vy += (fy - 9.8) * dt; this.pv += (fp / 6.2 + this.acc * .20) * dt; this.rv += (fr / 2.4 - this.w * this.v * .10) * dt; this.pv *= 1 - .5 * dt; this.rv *= 1 - .8 * dt; this.y += this.vy * dt; this.pitch = clamp(this.pitch + this.pv * dt, -.6, .6); this.roll = clamp(this.roll + this.rv * dt, -.5, .5);
   }
   collide() {
-    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw); this.bump = 0; for (const lz of [-2.6, 0, 2.6]) { const px = this.x + lz * sn, pz = this.z + lz * cs; if (pushOut(px, pz, 1.9, _o)) { this.x += _o.x; this.z += _o.z; const d = Math.hypot(_o.x, _o.z), into = -(_o.x * -sn + _o.z * -cs) / (d || 1) * this.v; if (into > .3) { this.bump = Math.max(this.bump, into); this.pv -= into * .05 * Math.sign(this.v); this.v *= 1 - .75 * clamp(into / (Math.abs(this.v) + .1)); } this.w += (_o.x * cs - _o.z * sn) * (lz > 0 ? .2 : -.2) * .5; } }
+    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw); this.bump = 0; WR0.ram(this, this.sdt); for (const lz of [-2.6, 0, 2.6]) { const px = this.x + lz * sn, pz = this.z + lz * cs; if (pushOut(px, pz, 1.9, _o)) { this.x += _o.x; this.z += _o.z; const d = Math.hypot(_o.x, _o.z), into = -(_o.x * -sn + _o.z * -cs) / (d || 1) * this.v; if (into > .3) { this.bump = Math.max(this.bump, into); this.pv -= into * .05 * Math.sign(this.v); this.v *= 1 - .75 * clamp(into / (Math.abs(this.v) + .1)); } this.w += (_o.x * cs - _o.z * sn) * (lz > 0 ? .2 : -.2) * .5; } }
     this.x = clamp(this.x, -BX, BX); this.z = clamp(this.z, -BZ, BZ);
     for (const p of props) { if (!p.live) continue; const dx = p.x - this.x, dz = p.z - this.z; if (dx * dx + dz * dz > 28) continue; const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; if (Math.abs(lx) < 2.1 + p.r && Math.abs(lz) < 4.1 + p.r) { p.dir = Math.atan2(-sn * Math.sign(this.v || 1), -cs * Math.sign(this.v || 1)); p.moving = 1; const k = Math.abs(this.v); if (p.kind == 'drum') { p.vx = -sn * this.v * 1.3 + rnd(-1, 1); p.vz = -cs * this.v * 1.3 + rnd(-1, 1); p.vy = k * .3; } if (k > 1) this.crush?.(p); } }
   }

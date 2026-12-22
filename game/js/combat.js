@@ -1,6 +1,7 @@
 import { T, V, clamp, lerp, damp, wrap, rnd, setHeat } from './util.js';
 import { ground, rayStatic, path, isFree, pushOut, props, fires } from './world.js';
 import * as FX from './fx.js';
+import * as WRK from './wreck.js';
 import * as SND from './audio.js';
 import { buildTank, Mover, buildWalker, walk, poseLegs, buildATG } from './tank.js';
 export const AP = 0, HE = 1, SPEED = [430, 260];
@@ -13,6 +14,7 @@ export const P = { k: 'player', side: 'A', alive: true, hp: 100, dmg: { eng: 1, 
 P.mv = new Mover(buildTank({ color: 0x74764f }), 0, 128, 0, { trail: 600 });
 P.boxes = [{ n: 'hull', min: V(-1.95, .3, -4.05), max: V(1.95, 1.65, 4), node: P.mv.m.root }, { n: 'tur', min: V(-1.6, .05, -1.6), max: V(1.6, 1.4, 2.3), node: P.mv.m.tur }];
 P.mv.crush = p => { p.live = p.kind == 'drum' ? p.live : p.live; if (Math.random() < .4) SND.play('crush'); if (p.kind == 'drum' && Math.abs(P.mv.v) > 7 && Math.random() < .12) { p.live = 0; p.write(); } };
+P.mv.onWall = (k, v) => { game.shake = Math.max(game.shake, clamp(k * v * .75, .15, 1)); game.sig = Math.max(game.sig, .1); SND.play('thud', null, clamp(k * v * .6, .2, 1)); };
 export const engineOn = () => P.rpm > .2;
 export function playerStep(dt, inp) {
   const mv = P.mv, d = P.dmg, s = P.sw; if (P.alive) { if (inp.thr && !s.eng && P.start == 0 && s.bat && s.fuel) startEngine(); } else inp = { thr: 0, steer: 0, brake: 1 };
@@ -65,10 +67,10 @@ function land(s, h, d) {
     if (v.side == s.own.side) { FX.impact(back, h.n, 1, 1); SND.play('ping', back, 3); return; } if (v.armor) { const n = h.ln, a = Math.abs(n.x) > .6 ? v.armor[1] : n.z > .6 ? v.armor[2] : n.y > .6 ? v.armor[2] : v.armor[0]; thru = s.pen > a / Math.max(.2, h.cos); } if (s.type == HE) { splash(back, s, v); hurt(v, thru ? s.dmg * 1.5 : 14, s.own); return; }
     if (thru) { hurt(v, s.dmg * k * rnd(.9, 1.15), s.own); FX.impact(back, h.n, 1.3, 1); SND.play('ping', back, 2.4); } else { FX.impact(back, h.n, 1, 1); SND.play('ping', back, 3); hurt(v, 3, s.own); const r = d.clone().reflect(h.n); for (let i = 0; i < 3; i++) FX.spark(h.p.x, h.p.y, h.p.z, r.x * 90, r.y * 90 + 12, r.z * 90, { life: 1.1, w: .06, c: [10, 6, 3], drag: .3 }); }
     return; }
-  if (s.type == HE) splash(back, s, null); else { FX.impact(back, h.n, 1.3, 0); SND.play('ping', back, 2); for (const p of props) if (p.live && p.kind == 'drum' && Math.hypot(p.x - back.x, p.z - back.z) < 1.6) blow(p); }
+  if (s.type == HE) splash(back, s, null); else { if (h.o?.seg && (s.own == P || Math.random() < .5)) { const l = Math.hypot(d.x, d.z) || 1; WRK.breakSeg(h.o.seg, d.x / l, d.z / l, 7); } FX.impact(back, h.n, 1.3, 0); SND.play('ping', back, 2); for (const p of props) if (p.live && p.kind == 'drum' && Math.hypot(p.x - back.x, p.z - back.z) < 1.6) blow(p); }
 }
-function splash(p, s, skip) { FX.explosion(p, .78); for (const v of vehicles) { if (v == skip || !v.alive || (v != s.own && v.side == s.own.side)) continue; const d = v.pos().distanceTo(p); if (d < 11) { const k = (1 - d / 11) * s.dmg * (v.soft ? 1 : .22); v == P ? (P.hp -= k * .5, P.hp <= 0 && killPlayer()) : hurt(v, k, s.own); } } for (const q of props) if (q.live && Math.hypot(q.x - p.x, q.z - p.z) < 6) q.kind == 'drum' ? blow(q) : 0; }
-function blow(q) { if (!q.live) return; q.live = 0; q.write(); setTimeout(() => { const p = V(q.x, q.y + .5, q.z); FX.explosion(p, .5); for (const o of props) if (o.live && o.kind == 'drum' && Math.hypot(o.x - q.x, o.z - q.z) < 3) blow(o); for (const v of vehicles) if (v.alive && v.pos().distanceTo(p) < 6) v == P ? P.hp -= 4 : hurt(v, 14); }, rnd(60, 260)); }
+function splash(p, s, skip) { FX.explosion(p, .78); WRK.blast(p, 3.8); for (const v of vehicles) { if (v == skip || !v.alive || (v != s.own && v.side == s.own.side)) continue; const d = v.pos().distanceTo(p); if (d < 11) { const k = (1 - d / 11) * s.dmg * (v.soft ? 1 : .22); v == P ? (P.hp -= k * .5, P.hp <= 0 && killPlayer()) : hurt(v, k, s.own); } } for (const q of props) if (q.live && Math.hypot(q.x - p.x, q.z - p.z) < 6) q.kind == 'drum' ? blow(q) : 0; }
+function blow(q) { if (!q.live) return; q.live = 0; q.write(); setTimeout(() => { const p = V(q.x, q.y + .5, q.z); FX.explosion(p, .5); WRK.blast(p, 2.4, 6); for (const o of props) if (o.live && o.kind == 'drum' && Math.hypot(o.x - q.x, o.z - q.z) < 3) blow(o); for (const v of vehicles) if (v.alive && v.pos().distanceTo(p) < 6) v == P ? P.hp -= 4 : hurt(v, 14); }, rnd(60, 260)); }
 export function propsStep(dt) { for (const p of props) { if (!p.moving || !p.live) continue; if (p.kind == 'wire') { p.tilt = Math.min(1.5, p.tilt + dt * 9); if (p.tilt >= 1.5) p.moving = 0; } else if (p.kind == 'pole') { p.tilt += (.5 + p.tilt * 2.6) * dt; if (p.tilt >= 1.5) { p.tilt = 1.5; p.moving = 0; FX.trackDust(p.x, p.z, 0, 0, 1); } } else { p.x += p.vx * dt; p.z += p.vz * dt; const k = Math.exp(-1.5 * dt); p.vx *= k; p.vz *= k; const s = Math.hypot(p.vx, p.vz); p.dir = Math.atan2(p.vx, p.vz); p.tilt = Math.min(1.57, p.tilt + dt * 5); p.y = ground(p.x, p.z) + Math.max(0, p.vy) * .1; p.vy = (p.vy || 0) - 9 * dt; if (s < .15) p.moving = 0; } p.write(); } }
 // ---------- enemies
 const ang = (a, b) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
@@ -143,10 +145,11 @@ function separate() { // hulls do not pass through each other; wrecks and guns s
   for (const u of units) if (u.k == 'walker' && u.alive && pushOut(u.x, u.z, 1.3, _w)) { u.x += _w.x; u.z += _w.z; }
 }
 const unseen = u => { const d = u.pos().distanceTo(P.mv.pos); if (d > 150) return true; const a = Math.abs(wrap(ang(P.mv.pos, u.pos()) - P.mv.yaw - P.mv.tyaw)); return d > 45 && a > 1.2; };
+const wreckStep = dt => WRK.step(dt, vehicles.filter(v => v.mv).map(v => v.mv));
 let vt = 0, vi = 0;
 export function enemiesStep(dt) {
   for (const e of units) { e.step(dt); if (!e.alive) { e.dead += dt; if (e.burnT > 0) { e.burnT -= dt; if (Math.random() < dt * 13) FX.burn(e.pos().clone().add(V(0, e.k == 'heavy' ? 1.7 : .4, 0)), e.k == 'heavy' ? .95 : .55, e.burnT < 14); } if (e.revive && !game.over && e.dead > e.back && game.force[e.side] > 0 && (e.dead > 80 || unseen(e))) { game.force[e.side]--; e.revive(...rear(e.side)); Object.assign(e, { alive: true, tgt: null, cd: 2, plan: 0, burst: 0, spot: 0, react: 0, burnT: 0 }); } } }
-  separate(); const mean = (l, d) => { const a = l.filter(u => u.alive && u.k != 'atg'); return a.length ? a.reduce((s, u) => s + u.pos().z, 0) / a.length : d; }; front = damp(front, clamp((mean(foesE, 130) + mean(enemies, -130)) / 2, -140, 140), .3, dt);
+  separate(); wreckStep(dt); const mean = (l, d) => { const a = l.filter(u => u.alive && u.k != 'atg'); return a.length ? a.reduce((s, u) => s + u.pos().z, 0) / a.length : d; }; front = damp(front, clamp((mean(foesE, 130) + mean(enemies, -130)) / 2, -140, 140), .3, dt);
   for (const u of allies) if (u.alive && u.los && u.tgt) u.tgt.spot = 9; if ((vt -= dt) <= 0) { vt = .08; const e = enemies[vi++ % enemies.length]; if (e.alive && P.alive && e.pos().distanceTo(P.mv.pos) < 190 && e.sees(P)) e.spot = 9; }
   for (const f of fires) if (Math.random() < dt * 9 && Math.hypot(f.x - P.mv.x, f.z - P.mv.z) < 260) FX.burn(V(f.x, f.y, f.z), f.s, Math.random() < .5); shelling(dt);
 }
@@ -154,7 +157,7 @@ export function enemiesStep(dt) {
 let st = 6, salvo = 0, sx = 0, sz = 0;
 function shelling(dt) {
   if ((st -= dt) > 0 || game.over) return; if (salvo <= 0) { salvo = 2 + rnd(4) | 0; sx = rnd(-190, 190); sz = front + rnd(-65, 65); } salvo--; st = salvo ? rnd(.5, 1.3) : rnd(5, 12);
-  const x = sx + rnd(-16, 16), z = sz + rnd(-16, 16); if (vehicles.some(v => Math.hypot(v.pos().x - x, v.pos().z - z) < 18) || Math.hypot(x - P.mv.x, z - P.mv.z) > 300) return; FX.explosion(V(x, ground(x, z) + .3, z), rnd(.7, 1.15));
+  const x = sx + rnd(-16, 16), z = sz + rnd(-16, 16); if (vehicles.some(v => Math.hypot(v.pos().x - x, v.pos().z - z) < 18) || Math.hypot(x - P.mv.x, z - P.mv.z) > 300) return; const q = V(x, ground(x, z) + .3, z); FX.explosion(q, rnd(.7, 1.15)); WRK.blast(q, 4);
 }
 export function order(s) { game.order = s; game.orderT = 7; SND.play('beep'); }
 const end = (w, spare) => { game.over = true; game.win = w; game.down = false; order(w ? '적 전멸   ENTER 재시작' : spare ? '예비 차량 소진   ENTER 재시작' : '아군 전멸   ENTER 재시작'); };

@@ -68,9 +68,9 @@ export function mat(o = {}) {
   const u = m.userData.u = { uDet: { value: o.det ?? DET.plate }, uScale: { value: o.scale ?? .4 }, uHeat: { value: o.heat ?? .16 }, uWear: { value: o.wear ?? 1 }, uDust: { value: o.dust ?? .8 }, uGround: { value: o.ground ? 1 : 0 }, uRust: { value: new T.Color(o.rust ?? 0x5a3018) }, uEdge: { value: new T.Color(o.edge ?? 0x6b5a48) }, ...U, ...(o.inside ? { uThermal: { value: 0 }, uCut: { value: 0 } } : {}) };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aE;\n' + headV).replace('#include <fog_vertex>', `#include <fog_vertex>
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aE;\n' + (o.piece ? 'attribute vec3 aO;\n' : '') + headV).replace('#include <fog_vertex>', `#include <fog_vertex>
       vE=aE;
-      vOP=position; vON=normal; vec4 wq=vec4(position,1.); vec3 wn=normal;
+      vOP=position${o.piece ? '*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz))+aO+(aO.y==0.?vec3(.37,.71,.53)*float(gl_InstanceID):vec3(0.))' : ''}; vON=normal; vec4 wq=vec4(position,1.); vec3 wn=normal;
       #ifdef USE_INSTANCING
         wq=instanceMatrix*wq; wn=mat3(instanceMatrix)*wn;
       #endif
@@ -97,7 +97,7 @@ export function mat(o = {}) {
       if(uThermal>.5){ float n=dot(normal,normalize(vViewPosition)); float base=uHeat*(.72+.28*n)+dT.r*.05+max(up,0.)*.05; vec3 tn=normalize(vWN); if(uGround>.5) base=.14+.16*(dot(tn,vec3(-.62,.5,.46))-.5)+dT.r*.05-vE*.035; else if(uHeat<.25) base+=.05*dot(tn,vec3(-.62,.5,.46)); outgoingLight=vec3(base); }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'w' + (o.bump ?? .035);
+  m.customProgramCacheKey = () => 'w' + (o.bump ?? .035) + (o.piece ? 'p' : '');
   return m;
 }
 export const setHeat = (m, h) => { m.userData.u.uHeat.value = h; };

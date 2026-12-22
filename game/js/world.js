@@ -2,6 +2,7 @@ import { T, V, mat, Batch, DET, fbm, noise, clamp, lerp, seeded, cbox, loft } fr
 export const scene = new T.Scene();
 export const SUN = V(-.62, .50, .46).normalize();
 export const obstacles = [];            // {k:'box'|'cyl', x,z,y,h, r | hx,hz,ry, live}
+export const houses = [];               // breakable masonry, see wreck.js
 export const props = [];                // crushable
 export const fires = [];                // long-burning wreckage {x,y,z,s}
 export const BX = 232, BZ = 290;        // edge of the battlefield
@@ -100,21 +101,24 @@ function barrier(x, z, ry) { const y = ground(x, z); conc.add(cbox(1.1, .5, 3, .
 function rubble(x, z, r, n) { for (let i = 0; i < n; i++) { const a = rr(0, 6.28), q = rr(0, r), s = rr(.2, 1.1) * (1 - q / r * .6); conc.add(cbox(s, s * .7, s * 1.3, s * .12), x + Math.cos(a) * q, ground(x + Math.cos(a) * q, z + Math.sin(a) * q) + s * .1, z + Math.sin(a) * q, rr(0, 3), rr(0, 3), rr(0, 3), CON); if (i % 5 == 0) steel.beam(V(x + Math.cos(a) * q, ground(x, z), z + Math.sin(a) * q), V(x + rr(-r, r), ground(x, z) + rr(.5, 2.5), z + rr(-r, r)), .07, RUST); } }
 
 
+const wallMat = mat({ det: DET.conc, metal: 0, rough: .92, scale: .25, rust: 0x5d5042, dust: .6, heat: .15, piece: 1 });
 // shelled masonry house: wall panels with a broken skyline, window openings and collapsed floors
 function ruin(x, z, w, d, ry) {
   const c = Math.cos(ry), s = Math.sin(ry), L = (a, b) => [x + a * c + b * s, z - a * s + b * c], y = ground(x, z) - .3, col = [0x9c8b70, 0x8a6650, 0xa59a86, 0x7d6a58][R() * 4 | 0], H = rr(6.5, 9), ph = rr(0, 50), P = 2 * (w + d);
+  const H0 = { x, z, r: Math.hypot(w, d) / 2 + 1, segs: [], beams: [], down: 0 }, all = [], add = (size, p, q, col) => { const o = { size, p, q, col, i: all.length }; all.push(o); return o; }, E = (a, b, c) => new T.Quaternion().setFromEuler(new T.Euler(a, b, c, 'YXZ')); houses.push(H0);
   conc.box(w + .5, .7, d + .5, x, y + .15, z, CON, ry); let run = 0; const door = R() * 4 | 0;
   for (const [i, ax, az, bx, bz] of [[0, -1, -1, 1, -1], [1, 1, -1, 1, 1], [2, 1, 1, -1, 1], [3, -1, 1, -1, -1]]) {
     const len = i % 2 ? d : w, n = Math.round(len / 1.7), sg = len / n, r2 = ry + (i % 2 ? Math.PI / 2 : 0);
     for (let j = 0; j < n; j++) {
       const t = (j + .5) / n, corner = Math.min(j, n - 1 - j) == 0, u = noise(ph + (run + j * sg) / P * 9, 3), h = clamp(H * (u * 1.75 - .35 + (corner ? .22 : 0)), i == door ? .4 : .7, H), [qx, qz] = L(lerp(ax, bx, t) * w / 2, lerp(az, bz, t) * d / 2), win = !corner && j % 2 == 1;
-      const part = (a, b) => b - a > .15 && conc.box(sg + .02, b - a, .5, qx, y + (a + b) / 2, qz, col, r2);
+      const S0 = { house: H0, x: qx, z: qz, y, h, w: sg, ry: r2, live: 1, parts: [], o: null }, part = (a, b) => b - a > .15 && S0.parts.push(Object.assign(add([sg + .02, b - a, .5], V(qx, y + (a + b) / 2, qz), E(0, r2, 0), col), { off: [run + (j + .5) * sg, y + (a + b) / 2 + 50, 0] })); H0.segs.push(S0);
       if (win && h > 2.6) { part(0, 1.3); if (h > 3.2) part(2.9, Math.min(h, 4.5)); if (h > 4.6) part(4.5, h); if (h > 6.6) part(6.3, h); } else part(0, h);
-      if (h < H - .4) conc.add(cbox(sg * .55, .55, .48, .1), qx + rr(-.3, .3) * c, y + h + .12, qz - rr(-.3, .3) * s, rr(-.3, .3), r2, rr(-.4, .4), col);
-      if (h > 1) box(qx, qz, sg / 2, .3, h, r2);
+      if (h < H - .4) { const p = V(qx + rr(-.3, .3) * c, y + h + .12, qz - rr(-.3, .3) * s); S0.parts.push(add([sg * .55, .55, .48], p, E(rr(-.3, .3), r2, rr(-.4, .4)), col)); }
+      if (h > 1) S0.o = box(qx, qz, sg / 2, .3, h, r2, undefined, { seg: S0 });
     } run += len;
   }
-  for (const fy of [3.4]) for (let i = 0; i < 5; i++) { const a = lerp(-w / 2, w / 2, (i + .5) / 5), [p, q] = L(a, -d / 2), k = rr(.35, 1), [e, f] = L(a, lerp(-d / 2, d / 2, k)); conc.beam(V(p, y + fy, q), V(e, y + (k > .9 ? fy : rr(.4, 2.4)), f), .22, 0x4a3a2a, .3); }
+  for (const fy of [3.4]) for (let i = 0; i < 5; i++) { const a = lerp(-w / 2, w / 2, (i + .5) / 5), [p, q] = L(a, -d / 2), k = rr(.35, 1), [e, f] = L(a, lerp(-d / 2, d / 2, k)); const A = V(p, y + fy, q), B = V(e, y + (k > .9 ? fy : rr(.4, 2.4)), f), D = V().subVectors(B, A), o = add([.22, .3, D.length()], A.clone().add(B).multiplyScalar(.5), new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(V(), D, V(0, 1, 0))), 0x4a3a2a); o.seg = H0.segs.slice(0, Math.round(w / 1.7)).reduce((m, g) => Math.hypot(g.x - p, g.z - q) < Math.hypot(m.x - p, m.z - q) ? g : m); H0.beams.push(o); }
+  const g = new T.BoxGeometry(1, 1, 1), M = H0.mesh = new T.InstancedMesh(g, wallMat, all.length), off = new Float32Array(all.length * 3), m4 = new T.Matrix4(), cl = new T.Color(); all.forEach((o, i) => { M.setMatrixAt(i, m4.compose(o.p, o.q, V(...o.size))); M.setColorAt(i, cl.set(o.col)); off.set(o.off || [i * 1.7, 9 + i, i], i * 3); }); g.setAttribute('aO', new T.InstancedBufferAttribute(off, 3)); M.castShadow = M.receiveShadow = true; M.boundingSphere = new T.Sphere(V(x, y + 3, z), 24); scene.add(M);
   rubble(x + rr(-2, 2), z + rr(-2, 2), Math.max(w, d) * .62, 60);
 }
 const BAG = [0x9a8562, 0x8c7856, 0xa38f6c];
@@ -189,6 +193,7 @@ export function pushOut(x, z, r, out) { let any = false; out.x = out.z = 0; cons
 // ---------- nav grid + A* (binary heap)
 const NG = 150, NC = 4, blocked = new Uint8Array(NG * NG), cell = v => clamp(Math.floor(v / NC + NG / 2), 0, NG - 1), pos = i => (i - NG / 2 + .5) * NC;
 { const o = {}; for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) blocked[j * NG + i] = Math.abs(pos(i)) > BX || Math.abs(pos(j)) > BZ || pushOut(pos(i), pos(j), 2.7, o) ? 1 : 0; }
+export function reblock(x, z) { const o = {}; for (let j = cell(z - 5); j <= cell(z + 5); j++) for (let i = cell(x - 5); i <= cell(x + 5); i++) if (Math.abs(pos(i)) < BX && Math.abs(pos(j)) < BZ) blocked[j * NG + i] = pushOut(pos(i), pos(j), 2.7, o) ? 1 : 0; }
 export const isFree = (x, z) => !blocked[cell(z) * NG + cell(x)];
 const G0 = new Float32Array(NG * NG), FR = new Int32Array(NG * NG), hk = [], hv = [];
 function put(k, v) { let i = hk.length; hk.push(k); hv.push(v); while (i) { const p = i - 1 >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; }
