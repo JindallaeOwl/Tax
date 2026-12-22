@@ -1,0 +1,14 @@
+{
+  "name": "tank",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8000 -d game"
+  },
+  "devDependencies": {
+    "@fontsource/b612": "^5.3.1",
+    "galmuri": "^2.40.3",
+    "playwright": "*",
+    "three": "^0.180.0"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+bake/sim
+bake/sculpt
+bake/*.ppm
+bake/*.bin
+bake/log
+bake/preview.png
