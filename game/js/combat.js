@@ -1,16 +1,16 @@
 import { T, V, clamp, lerp, damp, wrap, rnd, setHeat } from './util.js';
-import { ground, rayStatic, target, path, isFree, pushOut, props, flare, scene } from './world.js';
+import { ground, rayStatic, path, isFree, pushOut, props, fires } from './world.js';
 import * as FX from './fx.js';
 import * as SND from './audio.js';
 import { buildTank, Mover, buildWalker, walk, poseLegs, buildATG } from './tank.js';
 export const AP = 0, HE = 1, SPEED = [430, 260];
-export const game = { phase: 0, order: '전선으로 전진', orderT: 0, down: false, force: { A: 9, E: 9 }, time: 0, over: false, win: false, view1: true, shake: 0, sig: 0, glow: 0 };
+export const game = { phase: 0, order: '전선으로 전진', orderT: 0, down: false, force: { A: 30, E: 30 }, time: 0, over: false, win: false, view1: true, shake: 0, sig: 0, glow: 0 };
 // side A: allies and the player, side E: enemy. force = vehicles still waiting in the rear.
 export const enemies = [], allies = [], units = [], shells = []; let vehicles = [];
 const NAME = { eng: '엔진', trkL: '좌궤도', trkR: '우궤도', hyd: '유압', optM: '조준경', optF: '전방카메라', optR: '후방카메라' };
 // ---------- player
 export const P = { k: 'player', side: 'A', alive: true, hp: 100, dmg: { eng: 1, trkL: 1, trkR: 1, hyd: 1, optM: 1, optF: 1, optR: 1 }, ammo: [30, 16], load: AP, want: AP, rel: 1, relT: 4.4, mg: 1200, mgT: 0, smk: 4, smkT: 0, ext: 2, fire: 0, sw: { bat: 1, fuel: 1, eng: 0, hyd: 1 }, rpm: 0, egt: 40, start: 0, hydP: 0, fuel: 940, therm: 0, mag: 0, range: 0, aimP: V(0, 0, 0), err: 1, lead: 0, repair: 0, msg: '' };
-P.mv = new Mover(buildTank({ color: 0x74764f }), 0, 112, 0, { trail: 600 });
+P.mv = new Mover(buildTank({ color: 0x74764f }), 0, 128, 0, { trail: 600 });
 P.boxes = [{ n: 'hull', min: V(-1.95, .3, -4.05), max: V(1.95, 1.65, 4), node: P.mv.m.root }, { n: 'tur', min: V(-1.6, .05, -1.6), max: V(1.6, 1.4, 2.3), node: P.mv.m.tur }];
 P.mv.crush = p => { p.live = p.kind == 'drum' ? p.live : p.live; if (Math.random() < .4) SND.play('crush'); if (p.kind == 'drum' && Math.abs(P.mv.v) > 7 && Math.random() < .12) { p.live = 0; p.write(); } };
 export const engineOn = () => P.rpm > .2;
@@ -37,7 +37,7 @@ export function fire() {
   shoot(P, o, d.normalize(), P.load, SPEED[P.load], P.load == AP ? 100 : 32, P.load == AP ? 60 : 55); P.ammo[P.load]--; P.rel = P.ammo[P.want] > 0 || P.ammo[1 - P.want] > 0 ? 0 : -1e9; if (P.ammo[P.want] <= 0) P.want = 1 - P.want; P.relT = 4.4; P.mv.recoil(1); FX.muzzle(o, d); SND.play('cannon'); game.shake = 1; game.sig = Math.max(game.sig, .34); game.glow = 1; setHeat(m.gm, .75); P.bar = 1; const q = m.tur.localToWorld(V(1.5, .9, 1.4)); setTimeout(() => FX.casing(q, V(1, 0, 0).transformDirection(m.tur.matrixWorld)), 420); return true;
 }
 export function mg(dt) { P.mgT -= dt; if (P.mgT > 0 || P.mg <= 0 || !P.alive || !P.sw.bat) return; P.mgT = .078; P.mg--; const m = P.mv.m, o = m.gun.localToWorld(V(.36, .08, -1.3)), d = V(0, 0, -1).transformDirection(m.muz.matrixWorld); d.x += (Math.random() - .5) * .007; d.y += (Math.random() - .5) * .007; d.z += (Math.random() - .5) * .007; bullet(P, o, d.normalize(), 3.2); SND.play('mg'); FX.puff({ a: 0, x: o.x + d.x * .2, y: o.y, z: o.z + d.z * .2, vx: d.x * 8, vz: d.z * 8, s0: .35, s1: .9, life: .16, f0: 1, f1: 40, e: 26, op: 1, c: [.3, .28, .25], al: .3, drag: 6, fi: .001 }); }
-function bullet(own, o, d, dmg) { const h = cast(o, d, 260, own); const e = h ? h.d : 260; FX.spark(o.x, o.y, o.z, d.x * 420, d.y * 420, d.z * 420, { life: e / 420, g: 0, drag: 0, w: .03, len: .012, c: own == P ? [9, 5, 1.6] : [9, 2.4, .9], solid: 1, px: 1.3 }); if (h) { if (h.v) { if (h.v == P) hitPlayer(h, dmg * 1.2, 20, o); else hurt(h.v, h.v.soft ? dmg : dmg * .12, own); if (Math.random() < .4) SND.play('ping', h.p, 1); } FX.impact(h.p, h.n, .28, h.v ? 1 : 0); if (h.o?.target) hurtTarget(.25); } }
+function bullet(own, o, d, dmg) { const h = cast(o, d, 260, own); const e = h ? h.d : 260; FX.spark(o.x, o.y, o.z, d.x * 420, d.y * 420, d.z * 420, { life: e / 420, g: 0, drag: 0, w: .03, len: .012, c: own == P ? [9, 5, 1.6] : [9, 2.4, .9], solid: 1, px: 1.3 }); if (h) { if (h.v) { if (h.v == P) hitPlayer(h, dmg * 1.2, 20, o); else hurt(h.v, h.v.soft ? dmg : dmg * .12, own); if (Math.random() < .4) SND.play('ping', h.p, 1); } FX.impact(h.p, h.n, .28, h.v ? 1 : 0); } }
 export function smokeScreen() { if (P.smk <= 0 || P.smkT > 0 || !P.alive) { SND.play('click'); return; } P.smk--; P.smkT = 4; const m = P.mv.m; FX.screen(m.tur.localToWorld(V(0, 1, 0)), V(0, 0, -1).transformDirection(m.tur.matrixWorld)); SND.play('thud', null, .5); SND.play('steam'); }
 export function extinguish() { if (P.ext <= 0) { SND.play('click'); return; } P.ext--; P.fire = 0; SND.play('steam'); }
 function killPlayer() { if (!P.alive) return; P.alive = false; P.hp = 0; P.fire = 1; P.sw.eng = 0; FX.explosion(P.mv.pos.clone().add(V(0, 1.5, 0)), .8); game.sig = 1; game.shake = 2; if (game.force.A > 0) { game.force.A--; game.down = true; order('차량 상실   ENTER 예비 차량'); game.orderT = 1e9; } }
@@ -58,19 +58,18 @@ export function shellsStep(dt) {
   for (let i = shells.length - 1; i >= 0; i--) { const s = shells[i]; s.t += dt; const L = s.v.length() * dt, d = s.v.clone().normalize(); s.v.y -= 9.8 * dt; const h = cast(s.p, d, L, s.own); const e = h ? h.p : s.p.clone().addScaledVector(d, L);
     FX.spark(e.x, e.y, e.z, s.v.x, s.v.y, s.v.z, { life: .034, g: 0, drag: 0, w: .07, len: .026, c: s.type == HE ? [10, 5, 1.4] : [12, 7, 3.4], solid: 1, px: 2.2, still: 1 });
     if (s.t > .04 && Math.random() < .5) FX.puff({ x: e.x, y: e.y, z: e.z, s0: .25, s1: 1.1, life: .9, f0: rnd(12), c: [.55, .5, .45], al: .16, fi: .02, amb: 1 });
-    if (h) { shells.splice(i, 1); land(s, h, d); } else { s.p.copy(e); if (s.t > 3 || Math.abs(e.x) > 340 || Math.abs(e.z) > 340) shells.splice(i, 1); } } }
+    if (h) { shells.splice(i, 1); land(s, h, d); } else { s.p.copy(e); if (s.t > 3 || Math.abs(e.x) > 460 || Math.abs(e.z) > 460) shells.splice(i, 1); } } }
 function land(s, h, d) {
   const back = h.p.clone().addScaledVector(d, -.2), k = s.own == P ? 1 : 2.2;
   if (h.v) { const v = h.v; let thru = true; if (v == P) { hitPlayer(h, s.dmg, s.pen); const big = P.alive; FX.impact(back, h.n, 1, 1); if (s.type == HE) FX.explosion(back, .35); return; }
     if (v.side == s.own.side) { FX.impact(back, h.n, 1, 1); SND.play('ping', back, 3); return; } if (v.armor) { const n = h.ln, a = Math.abs(n.x) > .6 ? v.armor[1] : n.z > .6 ? v.armor[2] : n.y > .6 ? v.armor[2] : v.armor[0]; thru = s.pen > a / Math.max(.2, h.cos); } if (s.type == HE) { splash(back, s, v); hurt(v, thru ? s.dmg * 1.5 : 14, s.own); return; }
     if (thru) { hurt(v, s.dmg * k * rnd(.9, 1.15), s.own); FX.impact(back, h.n, 1.3, 1); SND.play('ping', back, 2.4); } else { FX.impact(back, h.n, 1, 1); SND.play('ping', back, 3); hurt(v, 3, s.own); const r = d.clone().reflect(h.n); for (let i = 0; i < 3; i++) FX.spark(h.p.x, h.p.y, h.p.z, r.x * 90, r.y * 90 + 12, r.z * 90, { life: 1.1, w: .06, c: [10, 6, 3], drag: .3 }); }
     return; }
-  if (h.o?.target) hurtTarget(s.type == HE ? 26 : 13); if (s.type == HE) splash(back, s, null); else { FX.impact(back, h.n, 1.3, 0); SND.play('ping', back, 2); for (const p of props) if (p.live && p.kind == 'drum' && Math.hypot(p.x - back.x, p.z - back.z) < 1.6) blow(p); }
+  if (s.type == HE) splash(back, s, null); else { FX.impact(back, h.n, 1.3, 0); SND.play('ping', back, 2); for (const p of props) if (p.live && p.kind == 'drum' && Math.hypot(p.x - back.x, p.z - back.z) < 1.6) blow(p); }
 }
 function splash(p, s, skip) { FX.explosion(p, .78); for (const v of vehicles) { if (v == skip || !v.alive || (v != s.own && v.side == s.own.side)) continue; const d = v.pos().distanceTo(p); if (d < 11) { const k = (1 - d / 11) * s.dmg * (v.soft ? 1 : .22); v == P ? (P.hp -= k * .5, P.hp <= 0 && killPlayer()) : hurt(v, k, s.own); } } for (const q of props) if (q.live && Math.hypot(q.x - p.x, q.z - p.z) < 6) q.kind == 'drum' ? blow(q) : 0; }
 function blow(q) { if (!q.live) return; q.live = 0; q.write(); setTimeout(() => { const p = V(q.x, q.y + .5, q.z); FX.explosion(p, .5); for (const o of props) if (o.live && o.kind == 'drum' && Math.hypot(o.x - q.x, o.z - q.z) < 3) blow(o); for (const v of vehicles) if (v.alive && v.pos().distanceTo(p) < 6) v == P ? P.hp -= 4 : hurt(v, 14); }, rnd(60, 260)); }
-export function propsStep(dt) { for (const p of props) { if (!p.moving || !p.live) continue; if (p.kind == 'pole') { p.tilt += (.5 + p.tilt * 2.6) * dt; if (p.tilt >= 1.5) { p.tilt = 1.5; p.moving = 0; FX.trackDust(p.x, p.z, 0, 0, 1); } } else { p.x += p.vx * dt; p.z += p.vz * dt; const k = Math.exp(-1.5 * dt); p.vx *= k; p.vz *= k; const s = Math.hypot(p.vx, p.vz); p.dir = Math.atan2(p.vx, p.vz); p.tilt = Math.min(1.57, p.tilt + dt * 5); p.y = ground(p.x, p.z) + Math.max(0, p.vy) * .1; p.vy = (p.vy || 0) - 9 * dt; if (s < .15) p.moving = 0; } p.write(); } }
-export function hurtTarget(k) { if (target.dead) return; target.hp -= k; if (target.hp <= 0) { target.dead = true; target.o.h = 2.2; const c = V(target.x, ground(target.x, target.z) + 3, target.z); game.shake = .8; [0, 350, 640, 1150, 1700].forEach((t, i) => setTimeout(() => FX.explosion(c.clone().add(V(rnd(-7, 7) * (i ? 1 : 0), rnd(-1, 2), rnd(-4, 4) * (i ? 1 : 0))), i ? rnd(.9, 1.5) : 2.4), t)); setTimeout(() => { target.group.scale.y = .32; target.sm.color.set(0x241d18); target.cm.color.set(0x4a4038); setHeat(target.sm, .8); setHeat(target.cm, .5); }, 180); } }
+export function propsStep(dt) { for (const p of props) { if (!p.moving || !p.live) continue; if (p.kind == 'wire') { p.tilt = Math.min(1.5, p.tilt + dt * 9); if (p.tilt >= 1.5) p.moving = 0; } else if (p.kind == 'pole') { p.tilt += (.5 + p.tilt * 2.6) * dt; if (p.tilt >= 1.5) { p.tilt = 1.5; p.moving = 0; FX.trackDust(p.x, p.z, 0, 0, 1); } } else { p.x += p.vx * dt; p.z += p.vz * dt; const k = Math.exp(-1.5 * dt); p.vx *= k; p.vz *= k; const s = Math.hypot(p.vx, p.vz); p.dir = Math.atan2(p.vx, p.vz); p.tilt = Math.min(1.57, p.tilt + dt * 5); p.y = ground(p.x, p.z) + Math.max(0, p.vy) * .1; p.vy = (p.vy || 0) - 9 * dt; if (s < .15) p.moving = 0; } p.write(); } }
 // ---------- enemies
 const ang = (a, b) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
 class Enemy {
@@ -91,7 +90,7 @@ class Enemy {
   }
   aimDir(from, sp) { const T0 = this.tgt, t = (this.los ? T0.pos() : this.seen).clone(); t.y += T0.aimY ?? 1.2; const d = from.distanceTo(t), tf = d / sp; if (this.los) t.add(T0.vel ? T0.vel().multiplyScalar(tf * .85) : P.mv.fwd().multiplyScalar(P.mv.v * tf * .85)); t.y += 4.9 * tf * tf; return t.sub(from).normalize(); }
   // spot to fight from: ring around the target, or a bound forward when it is still far away
-  spotFor(r0, r1) { const T0 = this.tgt.pos(), p = this.pos(), far = this.dist > r1 + 25, a = rnd(6.28), r = far ? rnd(32) : rnd(r0, r1), k = far ? Math.min(55, this.dist * .5) / this.dist : 0, x = (far ? lerp(p.x, T0.x, k) : T0.x) + Math.cos(a) * r, z = (far ? lerp(p.z, T0.z, k) : T0.z) + Math.sin(a) * r; if (Math.abs(x) > 140 || Math.abs(z) > 172 || !isFree(x, z)) return null; const over = Math.abs(front) > 80 ? 0 : (this.side == 'A' ? front - z : z - front) - 18; return [x, z, -Math.max(0, over) / 30]; }
+  spotFor(r0, r1) { const T0 = this.tgt.pos(), p = this.pos(), far = this.dist > r1 + 25, a = rnd(6.28), r = far ? rnd(32) : rnd(r0, r1), k = far ? Math.min(55, this.dist * .5) / this.dist : 0, x = (far ? lerp(p.x, T0.x, k) : T0.x) + Math.cos(a) * r, z = (far ? lerp(p.z, T0.z, k) : T0.z) + Math.sin(a) * r; if (Math.abs(x) > 212 || Math.abs(z) > 270 || !isFree(x, z)) return null; const over = Math.abs(front) > 125 ? 0 : (this.side == 'A' ? front - z : z - front) - 18; return [x, z, -Math.max(0, over) / 30]; }
 }
 const spread = (d, k) => { d.x += (Math.random() + Math.random() - 1) * k; d.y += (Math.random() + Math.random() - 1) * k * .6; d.z += (Math.random() + Math.random() - 1) * k; return d.normalize(); };
 class Heavy extends Enemy {
@@ -103,7 +102,7 @@ class Heavy extends Enemy {
     if (this.tgt && this.plan <= 0) { this.plan = rnd(6, 10); let best = null, bs = -1e9; const pp = this.tgt.pos(), f = this.tgt.vel ? V(-Math.sin(this.tgt.mv?.yaw ?? this.tgt.yaw), 0, -Math.cos(this.tgt.mv?.yaw ?? this.tgt.yaw)) : P.mv.fwd(); for (let i = 0; i < 12; i++) { const c = this.spotFor(45, 105); if (!c) continue; const [x, z] = c, q = V(x, ground(x, z) + 2.4, z), dd = pp.clone().setY(pp.y + 1.7).sub(q), L = dd.length(), h = rayStatic(q, dd.normalize(), L - 1), flank = 1 - Math.abs(dd.dot(f)) * .5 - (dd.dot(f) < 0 ? .3 : 0), s = (h ? (this.cd > 1.5 ? .8 : .1) : .7) + flank * .9 + c[2] - Math.hypot(x - mv.x, z - mv.z) / 80 + (units.some(e => e != this && e.alive && Math.hypot(e.pos().x - x, e.pos().z - z) < 14) ? -1 : 0); if (s > bs) { bs = s; best = c; } } if (best) this.go(best[0], best[1]); }
     mv.thr = 0; mv.steer = 0; mv.brake = 0; if (this.route) { const q = this.route[this.ri]; if (!q) this.route = null; else { const dx = q[0] - mv.x, dz = q[1] - mv.z, d = Math.hypot(dx, dz); if (d < 3.6) this.ri++; const e = wrap(Math.atan2(-dx, -dz) - mv.yaw); mv.steer = clamp(e * 2.4, -1, 1); mv.thr = Math.abs(e) > .7 ? 0 : (this.al ? .95 : .5) * (this.los && this.cd < .6 ? .25 : 1); } } else if (this.al && this.seen) { const e = wrap(ang(mv.pos, this.seen) - mv.yaw); mv.steer = Math.abs(e) > .12 ? clamp(e * 2, -1, 1) : 0; mv.brake = 1; }
     this.stuck = (mv.thr > .3 && Math.abs(mv.v) < .5) ? (this.stuck || 0) + dt : 0; if (this.stuck > 1.6) { this.rev = 1.6; this.stuck = 0; this.plan = 0; } if (this.rev > 0) { this.rev -= dt; mv.thr = -.8; mv.steer = .5; }
-    mv.far = mv.pos.distanceTo(P.mv.pos) > 85; const o = mv.m.gun.getWorldPosition(V()); let err = 1; if (this.al && this.seen) err = mv.aim(this.aimDir(o, 300), dt, 1); else mv.aim(mv.fwd().setY(.02), dt, .5); mv.step(dt); mv.m.hot && setHeat(mv.m.hot, .55); if (Math.random() < dt * 9) FX.exhaust(mv.m.root.localToWorld(V(rnd() < .5 ? 1.52 : -1.52, 2.85, 3.08)), .3 + Math.abs(mv.thr) * .5);
+    mv.far = mv.pos.distanceTo(P.mv.pos) > 85; mv.m.links.castShadow = mv.m.wheels.castShadow = !mv.far; const o = mv.m.gun.getWorldPosition(V()); let err = 1; if (this.al && this.seen) err = mv.aim(this.aimDir(o, 300), dt, 1); else mv.aim(mv.fwd().setY(.02), dt, .5); mv.step(dt); mv.m.hot && setHeat(mv.m.hot, .55); if (Math.random() < dt * 9) FX.exhaust(mv.m.root.localToWorld(V(rnd() < .5 ? 1.52 : -1.52, 2.85, 3.08)), .3 + Math.abs(mv.thr) * .5);
     if (this.los && this.al && err < .02 && this.cd <= 0 && !(this.react > 0) && !this.clear()) this.cd = .5; if (this.los && this.al && err < .02 && this.cd <= 0 && !(this.react > 0)) { const mz = mv.m.muz.getWorldPosition(V()), d = spread(V(0, 0, -1).transformDirection(mv.m.muz.matrixWorld), .010 + Math.abs(mv.v) * .0016); shoot(this, mz, d, AP, 300, 98, rnd(13, 19)); FX.muzzle(mz, d, .9); SND.play('shot', mz); mv.recoil(.9); this.cd = rnd(6.5, 9); setHeat(mv.m.gm, .7); this.plan = Math.min(this.plan, 1); }
   }
   die() { FX.explosion(this.mv.pos.clone().add(V(0, 1.6, 0)), 1.35); const m = this.mv.m; for (const q of [m.body, m.hot, m.gm, m.run]) { q.color.set(0x2a2320); setHeat(q, .62); } m.gun.rotation.x = -.16; this.mv.el = -.15; m.tur.position.y = this.ty + .16; m.tur.rotation.z = .1; this.mv.trkL = 0; }
@@ -129,13 +128,13 @@ class ATG extends Enemy {
 export function hurt(v, k, src) { if (!v.alive || v == P || (src && src.side == v.side)) return; v.hp -= k; if (src?.alive && src != v.tgt && Math.random() < .4) { v.tgt = src; v.losT = 0; v.los = false; v.react = Math.max(v.react || 0, .8); } if (v.hp <= 0) { v.alive = false; v.los = false; v.tgt = null; v.route = null; v.burnT = 45; v.dead = 0; v.back = rnd(24, 40); v.die(); if (src == P) game.kills = (game.kills || 0) + 1; } }
 P.pos = () => P.mv.pos;
 // ---------- order of battle
-let foesE = [P], front = 20; const REAR = { A: 160, E: -168 };
+let foesE = [P], front = 0; const REAR = { A: 232, E: -232 };
 const open = (x, z) => { for (let r = 0; r < 60; r += 3) for (let a = 0; a < 6.28; a += .7) { const X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; if (isFree(X, Z) && !vehicles.some(v => v.alive && Math.hypot(v.pos().x - X, v.pos().z - Z) < 9)) return [X, Z]; } return [x, z]; };
-const rear = s => open(rnd(-9, 9), REAR[s]);
+const rear = s => open(rnd(-60, 60), REAR[s]);
 export function spawn() {
   vehicles = [P]; const add = (C, side, x, z) => { const u = new C(side, ...open(x, z)); units.push(u); vehicles.push(u); (side == 'A' ? allies : enemies).push(u); };
-  for (const [x, z] of [[-13, 94], [12, 90], [-48, 98], [52, 98]]) add(Heavy, 'A', x, z); for (const [x, z] of [[3, 74], [-22, 72], [34, 74], [-70, 84]]) add(Walker, 'A', x, z); for (const x of [-34, 26]) add(ATG, 'A', x, 82);
-  for (const [x, z] of [[-14, -62], [14, -66], [-50, -72], [48, -70], [84, -78]]) add(Heavy, 'E', x, z); for (const [x, z] of [[2, -44], [-28, -46], [32, -46], [70, -52]]) add(Walker, 'E', x, z); for (const x of [-34, 30]) add(ATG, 'E', x, -52); foesE = [P, ...allies];
+  for (const [side, s] of [['A', 1], ['E', -1]]) { // three echelons: guns in the trench line, walkers behind it, armour ready to pass through the gaps
+    const h = [-160, -118, -74, -32, 30, 72, 114, 158]; if (side == 'E') h.push(-4); for (const x of h) add(Heavy, side, x, s * (122 + Math.abs(x) % 9)); for (const x of [-176, -138, -90, -52, 48, 92, 134, 178]) add(Walker, side, x, s * 98); for (const x of [-100, -22, 62, 140]) add(ATG, side, x, s * 90); } foesE = [P, ...allies];
 }
 export const strength = s => (s == 'A' ? allies : enemies).filter(u => u.alive).length + game.force[s] + (s == 'A' && P.alive ? 1 : 0);
 const RAD = { player: 3.1, heavy: 3.1, walker: 1.7, atg: 2 }, _w = {};
@@ -147,16 +146,23 @@ const unseen = u => { const d = u.pos().distanceTo(P.mv.pos); if (d > 150) retur
 let vt = 0, vi = 0;
 export function enemiesStep(dt) {
   for (const e of units) { e.step(dt); if (!e.alive) { e.dead += dt; if (e.burnT > 0) { e.burnT -= dt; if (Math.random() < dt * 13) FX.burn(e.pos().clone().add(V(0, e.k == 'heavy' ? 1.7 : .4, 0)), e.k == 'heavy' ? .95 : .55, e.burnT < 14); } if (e.revive && !game.over && e.dead > e.back && game.force[e.side] > 0 && (e.dead > 80 || unseen(e))) { game.force[e.side]--; e.revive(...rear(e.side)); Object.assign(e, { alive: true, tgt: null, cd: 2, plan: 0, burst: 0, spot: 0, react: 0, burnT: 0 }); } } }
-  separate(); const mean = (l, d) => { const a = l.filter(u => u.alive && u.k != 'atg'); return a.length ? a.reduce((s, u) => s + u.pos().z, 0) / a.length : d; }; front = damp(front, clamp((mean(foesE, 100) + mean(enemies, -100)) / 2, -95, 95), .3, dt);
+  separate(); const mean = (l, d) => { const a = l.filter(u => u.alive && u.k != 'atg'); return a.length ? a.reduce((s, u) => s + u.pos().z, 0) / a.length : d; }; front = damp(front, clamp((mean(foesE, 130) + mean(enemies, -130)) / 2, -140, 140), .3, dt);
   for (const u of allies) if (u.alive && u.los && u.tgt) u.tgt.spot = 9; if ((vt -= dt) <= 0) { vt = .08; const e = enemies[vi++ % enemies.length]; if (e.alive && P.alive && e.pos().distanceTo(P.mv.pos) < 190 && e.sees(P)) e.spot = 9; }
-  if (target.dead && Math.random() < dt * 14) FX.burn(V(target.x + rnd(-6, 6), ground(target.x, target.z) + 1.5, target.z + rnd(-4, 4)), 1.5); if (Math.random() < dt * 9) FX.puff({ a: 0, x: flare.x, y: flare.y + 1.4, z: flare.z, vx: rnd(.5, 2), vy: rnd(2, 5), vz: 0, s0: 1.6, s1: 5.2, life: 1.2, f0: 4, f1: 34, c: [.05, .045, .04], e: 22, op: 1, heat: .6, lift: 1.5, fi: .08, al: .5, wd: 1.5, amb: 1 }); }
+  for (const f of fires) if (Math.random() < dt * 9 && Math.hypot(f.x - P.mv.x, f.z - P.mv.z) < 260) FX.burn(V(f.x, f.y, f.z), f.s, Math.random() < .5); shelling(dt);
+}
+// harassing artillery walks over no man's land; it never lands on top of a vehicle
+let st = 6, salvo = 0, sx = 0, sz = 0;
+function shelling(dt) {
+  if ((st -= dt) > 0 || game.over) return; if (salvo <= 0) { salvo = 2 + rnd(4) | 0; sx = rnd(-190, 190); sz = front + rnd(-65, 65); } salvo--; st = salvo ? rnd(.5, 1.3) : rnd(5, 12);
+  const x = sx + rnd(-16, 16), z = sz + rnd(-16, 16); if (vehicles.some(v => Math.hypot(v.pos().x - x, v.pos().z - z) < 18) || Math.hypot(x - P.mv.x, z - P.mv.z) > 300) return; FX.explosion(V(x, ground(x, z) + .3, z), rnd(.7, 1.15));
+}
 export function order(s) { game.order = s; game.orderT = 7; SND.play('beep'); }
-const end = w => { game.over = true; game.win = w; game.down = false; order(w ? '적 전멸   ENTER 재시작' : '아군 전멸   ENTER 재시작'); };
+const end = (w, spare) => { game.over = true; game.win = w; game.down = false; order(w ? '적 전멸   ENTER 재시작' : spare ? '예비 차량 소진   ENTER 재시작' : '아군 전멸   ENTER 재시작'); };
 let mark = [0, -60], mt = 0;
 export function mission(dt) {
-  game.time += dt; game.orderT -= dt; if (game.over) return; if (strength('E') <= 0) return end(true); if (!P.alive && !game.down) return end(false);
+  game.time += dt; game.orderT -= dt; if (game.over) return; if (strength('E') <= 0) return end(true); if (!P.alive && !game.down) return end(false, strength('A') > 0);
   if ((mt -= dt) <= 0) { mt = 1.5; let b = 1e9; for (const e of enemies) if (e.alive) { const q = e.pos(), d = q.distanceTo(P.mv.pos); if (d < b) { b = d; mark = [q.x, q.z]; } } }
   if (P.alive && P.mv.pos.z > SUPPLY && Math.abs(P.mv.v) < .4 && !P.repair) { const q = P.ammo[AP] < 30 ? AP : P.ammo[HE] < 16 ? HE : -1; if (q >= 0) { P.repair = 1; P.msg = '탄약 보급 ' + P.ammo[AP] + ' / ' + P.ammo[HE]; if ((game.sup = (game.sup || 0) + dt) > .7) { game.sup = 0; P.ammo[q]++; if (P.rel < -1) P.rel = 0; SND.play('rack'); } } }
 }
-export const SUPPLY = 130, objective = () => mark;
+export const SUPPLY = 175, objective = () => mark;
 FX.events.boom = (p, s) => { SND.play('boom', p, s); const c = P.mv.pos.distanceTo(p); game.shake = Math.max(game.shake, clamp(1.4 * s * (1 - c / 70), 0, 1.6)); game.sig = Math.max(game.sig, clamp(.5 * s * (1 - c / 40), 0, .5)); game.glow = Math.max(game.glow, clamp(1.6 * s * (1 - c / 150), 0, 2)); };

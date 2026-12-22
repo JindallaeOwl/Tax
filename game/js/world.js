@@ -1,26 +1,57 @@
-import { T, V, mat, Batch, DET, fbm, noise, clamp, lerp, seeded, cbox, setHeat } from './util.js';
+import { T, V, mat, Batch, DET, fbm, noise, clamp, lerp, seeded, cbox, loft } from './util.js';
 export const scene = new T.Scene();
 export const SUN = V(-.62, .50, .46).normalize();
 export const obstacles = [];            // {k:'box'|'cyl', x,z,y,h, r | hx,hz,ry, live}
 export const props = [];                // crushable
+export const fires = [];                // long-burning wreckage {x,y,z,s}
+export const BX = 232, BZ = 290;        // edge of the battlefield
 const R = seeded(77), rr = (a, b) => a + R() * (b - a);
 
-// ---------- terrain
-const S = 720, N = 288, C = S / N, HM = new Float32Array((N + 1) * (N + 1));
-function hf(x, z) {
-  const d = Math.max(Math.abs(x) - 150, Math.abs(z + 10) - 145, 0), k = clamp(d / 70), road = clamp((Math.abs(x + Math.sin(z * .02) * 6) - 9) / 16);
-  let h = (fbm(x * .013 + 5, z * .013 + 9, 4) - .42) * 17 * k * (z < -100 || z > 100 ? lerp(.12, 1, road) : 1) + clamp((d - 90) / 90) * 14 * fbm(x * .02, z * .02, 3);
-  h += (fbm(x * .11, z * .11, 3) - .5) * .7; return h;
+// ---------- front line layout: two trench systems facing each other across no man's land
+const GAPS = [-150, -75, 0, 75, 150], gapAt = x => Math.min(...GAPS.map(g => Math.abs(x - g)));   // vehicle crossings
+export const trenches = [];             // polylines [[x,z]...]
+for (const s of [1, -1]) {
+  let run = []; for (let x = -216; x <= 216; x += 6) { if (gapAt(x) < 10) { if (run.length > 1) trenches.push(run); run = []; continue; } run.push([x, s * (80 + (Math.floor((x + 216) / 12) % 2 ? 4 : -4) + Math.sin(x * .023 + s) * 6)]); } if (run.length > 1) trenches.push(run);
+  for (const x of [-112, 38, 112]) { const q = []; for (let i = 0; i <= 8; i++) q.push([x + (i % 2 ? 3.5 : -3.5), s * (84 + i * 8)]); trenches.push(q); }
 }
-for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) HM[j * (N + 1) + i] = hf(i * C - S / 2, j * C - S / 2);
-export function ground(x, z) { x = clamp((x + S / 2) / C, 0, N - .001); z = clamp((z + S / 2) / C, 0, N - .001); const i = x | 0, j = z | 0, u = x - i, v = z - j, k = j * (N + 1) + i; return lerp(lerp(HM[k], HM[k + 1], u), lerp(HM[k + N + 1], HM[k + N + 2], u), v); }
+// ---------- terrain
+const S = 960, N = 480, C = S / N, W = N + 1, HM = new Float32Array(W * W), MUD = new Float32Array(W * W);
+const roadX = z => Math.sin(z * .021) * 5;
+function hf(x, z) {
+  const d = Math.max(Math.abs(x) - BX + 14, Math.abs(z) - BZ + 14, 0), road = clamp((Math.abs(x - roadX(z)) - 7) / 22), k = clamp(d / 70);
+  let h = (fbm(x * .0105 + 5, z * .0105 + 9, 3) - .47) * 17 * lerp(.3, 1, road) + k * k * (3 - 2 * k) * (17 + 16 * fbm(x * .012, z * .012 + 7, 3));
+  return h + (fbm(x * .10, z * .10, 3) - .5) * .8;
+}
+for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const x = i * C - S / 2, z = j * C - S / 2; HM[j * W + i] = hf(x, z); MUD[j * W + i] = .45 * clamp(1.5 - Math.abs(x - roadX(z)) / 4); }
+export function ground(x, z) { x = clamp((x + S / 2) / C, 0, N - .001); z = clamp((z + S / 2) / C, 0, N - .001); const i = x | 0, j = z | 0, u = x - i, v = z - j, k = j * W + i; return lerp(lerp(HM[k], HM[k + 1], u), lerp(HM[k + W], HM[k + W + 1], u), v); }
 export function groundN(x, z, o = V()) { const e = 1.2; return o.set(ground(x - e, z) - ground(x + e, z), 2 * e, ground(x, z - e) - ground(x, z + e)).normalize(); }
+const stamp = (x0, z0, x1, z1, f) => { const c = v => clamp(Math.round((v + S / 2) / C), 0, N); for (let j = c(z0); j <= c(z1); j++) for (let i = c(x0); i <= c(x1); i++) f(j * W + i, i * C - S / 2, j * C - S / 2); };
+const sm = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+// level building plots
+function pad(x, z, r) { const h = ground(x, z); stamp(x - r * 1.6, z - r * 1.6, x + r * 1.6, z + r * 1.6, (k, X, Z) => { HM[k] = lerp(h, HM[k], sm(r, r * 1.6, Math.hypot(X - x, Z - z))); }); }
+function mound(x, z, ry, L, w, h) { const c = Math.cos(ry), s = Math.sin(ry), r = L + w; stamp(x - r, z - r, x + r, z + r, (k, X, Z) => { const u = (X - x) * c - (Z - z) * s, v = (X - x) * s + (Z - z) * c, d = Math.hypot(Math.max(0, Math.abs(u) - L), v); const q = 1 - sm(0, w, d); HM[k] += h * q; MUD[k] = Math.max(MUD[k], q * .5); }); }
+function crater(x, z, r, dp = r * .36) { stamp(x - r * 1.8, z - r * 1.8, x + r * 1.8, z + r * 1.8, (k, X, Z) => { const q = Math.hypot(X - x, Z - z) / r; HM[k] += q < 1 ? -dp * (1 - q * q) + dp * .28 * q * q : dp * .28 * (1 - sm(1, 1.75, q)); MUD[k] = Math.max(MUD[k], 1 - sm(.7, 1.7, q)); }); }
+const TOWN = [[-34, 30, 12, 9, .1], [-52, 8, 11, 13, -.15], [-30, -22, 13, 10, .05], [-58, -34, 10, 10, .3], [32, 34, 11, 12, -.08], [54, 16, 12, 9, .2], [30, -14, 10, 14, 0], [52, -38, 12, 10, -.2], [-84, 26, 10, 9, .5], [-92, -12, 12, 9, -.3]];
+for (const [x, z, w, d] of TOWN) pad(x, z, Math.max(w, d) * .75);
+for (const s of [1, -1]) for (const [x, r] of [[-72, 26], [0, 22], [74, 26], [150, 20], [-150, 20]]) pad(x, s * 246, r); pad(152, 4, 40);
+{ // trenches: distance field over all segments, then cut and throw up a parapet
+  const D = new Float32Array(W * W).fill(1e3); for (const t of trenches) for (let i = 1; i < t.length; i++) { const [ax, az] = t[i - 1], [bx, bz] = t[i], ex = bx - ax, ez = bz - az, L = ex * ex + ez * ez; stamp(Math.min(ax, bx) - 9, Math.min(az, bz) - 9, Math.max(ax, bx) + 9, Math.max(az, bz) + 9, (k, X, Z) => { const q = clamp(((X - ax) * ex + (Z - az) * ez) / L); D[k] = Math.min(D[k], Math.hypot(X - ax - ex * q, Z - az - ez * q)); }); }
+  for (let k = 0; k < D.length; k++) if (D[k] < 9) { const d = D[k]; HM[k] += -1.9 * (1 - sm(1, 3, d)) + .75 * sm(1.8, 3.4, d) * (1 - sm(4.2, 8, d)); MUD[k] = Math.max(MUD[k], 1 - sm(3, 8.5, d)); }
+}
+const plots = [...TOWN.map(q => [q[0], q[1], 10]), [152, 4, 42]], clear = (x, z, r) => plots.every(p => Math.hypot(p[0] - x, p[1] - z) > p[2] + r) && trenches.every(t => t.every(p => Math.hypot(p[0] - x, p[1] - z) > r + 5));
+for (let i = 0; i < 760; i++) { const x = rr(-225, 225), z = (R() + R() + R() - 1.5) * 105, r = R() < .12 ? rr(5.5, 9) : rr(2.6, 5); if (clear(x, z, r) && (Math.abs(x - roadX(z)) > r + 5 || R() < .2)) crater(x, z, r); }
+for (const s of [1, -1]) for (let i = 0; i < 16; i++) { const x = rr(-205, 205), z = s * rr(100, 205); if (clear(x, z, 9) && Math.abs(x) > 16) mound(x, z, rr(-.35, .35), rr(4, 8), 4.5, rr(1.3, 2)); }
+for (let i = 0; i < 18; i++) { const x = rr(-205, 205), z = rr(-54, 54); if (clear(x, z, 8) && Math.abs(x) > 18) mound(x, z, rr(-.8, .8), rr(3, 9), 5, rr(1.2, 2.4)); }
 {
-  const g = new T.PlaneGeometry(S, S, N, N); g.rotateX(-Math.PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, HM[i]); g.computeVertexNormals();
-  const m = new T.Mesh(g, mat({ det: DET.sand, scale: .16, ground: 1, rough: .95, metal: 0, heat: .1, bump: .10, env: .6 })); m.receiveShadow = true; scene.add(m);
+  const m = mat({ det: DET.sand, scale: .16, ground: 1, rough: .95, metal: 0, heat: .1, bump: .10, env: .6 }), n = 40, nv = V();
+  for (let cj = 0; cj < N; cj += n) for (let ci = 0; ci < N; ci += n) { // tiles, coarse outside the battlefield, skirts hide the seams
+    const far = Math.abs((ci + n / 2) * C - S / 2) > BX + 60 || Math.abs((cj + n / 2) * C - S / 2) > BZ + 60, st = far ? 4 : 1, q = n / st + 3, p = [], nn = [], e = [], ix = [];
+    for (let j = 0; j < q; j++) for (let i = 0; i < q; i++) { const a = clamp(i - 1, 0, q - 3), b = clamp(j - 1, 0, q - 3), I = ci + a * st, J = cj + b * st, x = I * C - S / 2, z = J * C - S / 2; p.push(x, HM[J * W + I] - (a != i - 1 || b != j - 1 ? 2.5 : 0), z); groundN(x, z, nv); nn.push(nv.x, nv.y, nv.z); e.push(MUD[J * W + I]); if (i < q - 1 && j < q - 1) { const k = j * q + i; ix.push(k, k + q, k + 1, k + 1, k + q, k + q + 1); } }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nn, 3)); g.setAttribute('aE', new T.Float32BufferAttribute(e, 1)); g.setIndex(ix); g.computeBoundingSphere(); const o = new T.Mesh(g, m); o.receiveShadow = true; scene.add(o);
+  }
 }
 
-// ---------- refinery
+// ---------- structures
 const steel = new Batch(), conc = new Batch(), corr = new Batch();
 const RUST = 0x7a4a2c, GREY = 0x77736a, DARK = 0x3a3733, CREAM = 0xa99d84, OCHRE = 0xa8752c, GREEN = 0x5d6650, RED = 0x7c3325, CON = 0x958a7a;
 const box = (x, z, hx, hz, h, ry = 0, y = ground(x, z), extra) => { const o = { k: 'box', x, z, y, h, hx, hz, ry, c: Math.cos(ry), s: Math.sin(ry), br: Math.hypot(hx, hz), live: 1, ...extra }; obstacles.push(o); return o; };
@@ -40,10 +71,6 @@ function column(x, z, r, h, col = CREAM) {
   const y = ground(x, z); conc.cyl(r + .9, r + 1.1, 1.2, x, y + .5, z, CON, 16); steel.cyl(r, r, h, x, y + h / 2 + 1, z, col, 20); steel.add(new T.SphereGeometry(r, 20, 8, 0, 6.3, 0, 1.6), x, y + h + 1, z, 0, 0, 0, col);
   for (let yy = 7; yy < h; yy += rr(5, 7)) ring(x, y + yy, z, r, 1.1); ladder(x + r + .4, z, y + 1, y + h, Math.PI / 2);
   const a = rr(0, 6); steel.pipe([V(x, y + h + 1, z), V(x, y + h + 2.6, z), V(x + Math.cos(a) * (r + 1), y + h + 2.6, z + Math.sin(a) * (r + 1)), V(x + Math.cos(a) * (r + 1), y + 2, z + Math.sin(a) * (r + 1))], .24, GREY); cyl(x, z, r + .9, h + 2);
-}
-function sphere(x, z, r) {
-  const y = ground(x, z) + r + 2.6; steel.add(new T.SphereGeometry(r, 32, 20), x, y, z, 0, 0, 0, CREAM); steel.cyl(r + .08, r + .08, .3, x, y, z, RUST, 32); ring(x, y + r - .1, z, .3, 1.2);
-  for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283; steel.cyl(.26, .3, y - ground(x, z), x + Math.cos(a) * r * .94, ground(x, z) + (y - ground(x, z)) / 2, z + Math.sin(a) * r * .94, GREY, 10); const b = a + .785; steel.beam(V(x + Math.cos(a) * r * .94, y - r * .3, z + Math.sin(a) * r * .94), V(x + Math.cos(b) * r * .94, ground(x, z) + .5, z + Math.sin(b) * r * .94), .09, DARK); } cyl(x, z, r, r * 2 + 3);
 }
 function rack(x1, z1, x2, z2, h = 7.2, w = 5) {
   const d = Math.hypot(x2 - x1, z2 - z1), n = Math.round(d / 9), ux = (x2 - x1) / d, uz = (z2 - z1) / d, px = -uz * w / 2, pz = ux * w / 2, ry = Math.atan2(ux, uz); let pv;
@@ -69,52 +96,77 @@ function shed(x, z, w, d, h, ry = 0, col = GREY) {
   const [ex, ez] = L(-w * .3, -d * .2); steel.cyl(.8, .8, 3, ex, y + h + 3.6, ez, GREY, 12); steel.cyl(1.2, .8, .5, ex, y + h + 5.2, ez, DARK, 12); box(x, z, w / 2 + .3, d / 2 + .3, h + 1.6, ry);
 }
 function cont(x, z, ry, col, n = 1) { const y = ground(x, z); for (let i = 0; i < n; i++) { corr.box(2.5, 2.55, 6.1, x, y + 1.3 + i * 2.62, z, col, ry + (i ? rr(-.06, .06) : 0)); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const c = Math.cos(ry), s = Math.sin(ry), u = a * 1.25, v = b * 3.05; steel.box(.2, 2.65, .2, x + u * c + v * s, y + 1.3 + i * 2.62, z - u * s + v * c, col, ry); } } box(x, z, 1.35, 3.15, 2.6 * n, ry); }
-function wall(x1, z1, x2, z2, broken = .12) { const d = Math.hypot(x2 - x1, z2 - z1), n = Math.round(d / 4), ry = Math.atan2(x2 - x1, z2 - z1); for (let i = 0; i < n; i++) { const t = (i + .5) / n, x = lerp(x1, x2, t), z = lerp(z1, z2, t), y = ground(x, z), h = R() < broken ? rr(.7, 1.6) : 3.4; conc.box(.36, h + 1, 3.9, x, y + h / 2 - .4, z, CON, ry, 0, 0, .05); if (h > 3) { conc.box(.6, h + 1.3, .5, x + Math.sin(ry) * 2, y + h / 2 - .3, z + Math.cos(ry) * 2, CON, ry); steel.box(.06, .5, 3.9, x, y + h + .3, z, DARK, ry, 0, .4); } box(x, z, .3, 2, h, ry); } }
 function barrier(x, z, ry) { const y = ground(x, z); conc.add(cbox(1.1, .5, 3, .12), x, y + .2, z, 0, ry, 0, CON).add(cbox(.5, 1.1, 3, .1), x, y + .7, z, 0, ry, 0, CON); box(x, z, .6, 1.55, 1.2, ry); }
 function rubble(x, z, r, n) { for (let i = 0; i < n; i++) { const a = rr(0, 6.28), q = rr(0, r), s = rr(.2, 1.1) * (1 - q / r * .6); conc.add(cbox(s, s * .7, s * 1.3, s * .12), x + Math.cos(a) * q, ground(x + Math.cos(a) * q, z + Math.sin(a) * q) + s * .1, z + Math.sin(a) * q, rr(0, 3), rr(0, 3), rr(0, 3), CON); if (i % 5 == 0) steel.beam(V(x + Math.cos(a) * q, ground(x, z), z + Math.sin(a) * q), V(x + rr(-r, r), ground(x, z) + rr(.5, 2.5), z + rr(-r, r)), .07, RUST); } }
 
-// perimeter
-wall(-150, 128, -13, 128); wall(13, 128, 150, 128); wall(-150, 128, -150, -152); wall(150, 128, 150, -152); wall(-150, -152, -16, -152); wall(16, -152, 150, -152);
-for (const s of [-1, 1]) { conc.box(3, 7, 3, s * 12.5, ground(s * 12.5, 128) + 3, 128, CON, 0, 0, 0, .12); box(s * 12.5, 128, 1.6, 1.6, 6.5); steel.box(1.2, .5, 1.6, s * 12.5, ground(s * 12.5, 128) + 6.8, 128, DARK); }
-steel.box(24, .5, .5, 0, ground(0, 128) + 9.2, 128, RUST); steel.box(24, .5, .5, 0, ground(0, 128) + 7.8, 128, RUST); for (let i = -11; i < 12; i += 2) steel.beam(V(i, 7.9 + ground(0, 128), 128), V(i + 2, 9.2 + ground(0, 128), 128), .12, RUST);
-for (const s of [-1, 1]) steel.box(.4, 3, .4, s * 11.8, ground(0, 128) + 8, 128, RUST);
-barrier(-5.5, 141, 1.3); barrier(6.5, 150, 1.8); barrier(-7, 160, 1.5); barrier(7, 112, .2); barrier(-7, 104, -.15);
-// tank farm (west)
-store(-96, 78, 15, 12, CREAM); store(-58, 88, 11, 10, 0x8b8d80); store(-108, 36, 13, 13, 0x9a8b70); store(-66, 46, 12, 11, CREAM);
-conc.box(.5, 1.6, 36, -40, ground(-40, 66) + .5, 66, CON); box(-40, 66, .4, 18, 1.4);
-// process units (centre / east)
-column(44, 38, 2.4, 34); column(54, 30, 1.7, 26, 0x8d8a7e); column(38, 24, 1.5, 21, 0x9c8a66); column(62, 44, 2, 29); column(-30, -52, 2.1, 30); column(-42, -44, 1.6, 22, 0x8d8a7e);
-sphere(98, 82, 8.5); sphere(122, 60, 8.5); sphere(98, 48, 7);
-rack(24, 108, 24, -40); rack(24, 6, 92, 6, 7.2, 4.4); rack(-24, 18, -132, 18, 7.6); rack(-24, 18, 24, 18, 8.4, 4); rack(-56, -20, -56, -120, 6.8, 4.4);
-shed(-104, -30, 34, 26, 11, .04, 0x7b7a6e); shed(82, -36, 40, 24, 12, -.03, 0x6f6a5a); shed(112, -92, 26, 34, 10, 0, 0x86765c); shed(-104, -98, 30, 40, 11, 0, 0x7d6b52); shed(66, 100, 22, 16, 7, 0, 0x7b7a6e);
-lattice(6, 66, 4, 24, RUST, (x, y, z) => { steel.box(5, .3, 5, x, y, z, DARK); steel.box(4, 2.4, 4, x, y + 1.4, z, GREEN); steel.box(4.6, .2, 4.6, x, y + 2.8, z, DARK); });
-lattice(-128, -62, 5, 40); lattice(128, 8, 5, 40);
-// gantry crane
-{ const x = 20, z = -84, w = 44, y = ground(x, z), h = 17; for (const s of [-1, 1]) for (const t of [-1, 1]) { steel.beam(V(x + s * w / 2, y, z + t * 6), V(x + s * w / 2, y + h, z + t * 1.8), .8, OCHRE, .8); box(x + s * w / 2, z + t * 5.4, .9, .9, h); steel.box(1.4, 1, 3, x + s * w / 2, y + .4, z + t * 6, DARK); } for (const t of [-1.8, 1.8]) for (const e of [0, 2.4]) steel.box(w + 14, .45, .45, x, y + h + e, z + t, OCHRE); for (let i = -w / 2 - 7; i < w / 2 + 6; i += 2.6) for (const t of [-1.8, 1.8]) { steel.beam(V(x + i, y + h, z + t), V(x + i + 1.3, y + h + 2.4, z + t), .16, OCHRE); steel.beam(V(x + i + 1.3, y + h + 2.4, z + t), V(x + i + 2.6, y + h, z + t), .16, OCHRE); } steel.box(4, 2.4, 4.6, x + 8, y + h + 3.4, z, GREEN); steel.box(2.4, 2.4, 2.6, x - w / 2 + 3, y + h - 1.6, z, CREAM); for (const c of [-.4, .4]) steel.box(.06, 8, .06, x + 8 + c, y + h - 3.6, z, DARK); steel.box(1.4, 1, .8, x + 8, y + h - 8, z, OCHRE); }
-// flare stack
-export const flare = V(-122, ground(-122, -128) + 47, -128); lattice(-122, -128, 5, 44); steel.cyl(.55, .6, 46, -122, ground(-122, -128) + 23, -128, DARK, 14); steel.cyl(.9, .55, 1.6, -122, flare.y - .6, -128, DARK, 14);
-for (const [x, z, c] of [[132, -128, 38], [140, -120, 30]]) { conc.cyl(1.6, 2.8, c, x, ground(x, z) + c / 2, z, 0x8b7a66, 20); steel.cyl(1.75, 1.75, .5, x, ground(x, z) + c - .6, z, RED, 20); cyl(x, z, 2.8, c); }
-for (const [x, z, r, c, n] of [[-8, 92, .3, RED, 1], [9, 88, 1.7, GREEN, 2], [44, 78, .1, OCHRE, 1], [47.4, 78, .12, 0x59636a, 2], [36, 62, 1.5, RED, 1], [-14, 42, .5, 0x59636a, 1], [-34, 4, 0, OCHRE, 2], [-37.2, 4.4, .05, RED, 1], [8, -20, 1.2, GREEN, 1], [48, -6, .2, RED, 2], [-12, -30, -.4, OCHRE, 1], [40, -62, .8, 0x59636a, 1], [-30, -88, 1.57, GREEN, 2], [-34, -112, .2, RED, 1], [60, -112, 1.1, OCHRE, 2], [70, -118, .4, 0x59636a, 1], [-72, -4, .1, GREEN, 1], [-136, 100, .8, RED, 2]]) cont(x, z, r, c, n);
-rubble(-16, 108, 5, 60); rubble(34, 120, 6, 70); rubble(-20, -66, 6, 70); rubble(12, -48, 4, 40); rubble(-80, 4, 5, 50); rubble(70, 14, 4, 40);
-for (const [x, z, a] of [[-4, 30, .3], [12, 26, 1.4], [0, -8, 1.2], [-14, -14, .4], [30, -52, 1.2], [-6, -100, 1.57], [-1, -100, 1.57], [22, -104, 1.4], [27, -103, 1.7]]) barrier(x, z, a);
-for (let i = 0; i < 14; i++) { const z = 104 - i * 17; steel.pipe([V(16.6, ground(16.6, z) + .5, z), V(16.6, ground(16.6, z - 17) + .5, z - 17)], .3, RUST, 8); if (z > 60 && z < 100) box(16.6, z - 8.5, .35, 8.5, .8); }
 
-// ---------- objective: booster pump house
-export const target = { x: 2, z: -124, hp: 100, dead: false, o: null, group: new T.Group() };
-{ const s = new Batch(), c = new Batch(), x = target.x, z = target.z, y = ground(x, z); c.box(17, 1.4, 13, 0, .4, 0, CON, 0, 0, 0, .1); c.box(9, 5.4, 6, 0, 3.6, -2, CON, 0, 0, 0, .15); s.box(9.6, .4, 6.6, 0, 6.4, -2, DARK); for (const i of [-6, 6]) { s.add(new T.CapsuleGeometry(1.7, 5, 8, 20), i, 3.4, 0, Math.PI / 2, 0, 0, OCHRE); for (const k of [-2, 2]) s.box(2.6, 1.8, .4, i, 1.8, k, DARK); s.pipe([V(i, 5, 1), V(i, 7.6, 1), V(0, 7.6, 1), V(0, 6.4, 0)], .3, RUST); s.pipe([V(i, 2.6, 4.2), V(i, 2.6, 6), V(i, .6, 6), V(i, .6, 12)], .4, GREY); } for (let i = -1; i < 2; i++) { s.cyl(.8, .8, 1.6, i * 2.6, 1.9, 3.6, GREEN, 16); s.cyl(.5, .5, 1.4, i * 2.6, 3.2, 3.6, DARK, 12); } s.box(2, 3, .15, 2, 2.6, 1.05, RED); s.cyl(.12, .16, 9, -3.6, 10, -3, GREY);
-  target.sm = mat({ vc: 1, heat: .55 }); target.cm = mat({ vc: 1, det: DET.conc, metal: 0, rough: .9, rust: 0x4a4036, heat: .22 }); target.group.add(s.mesh(target.sm), c.mesh(target.cm)); target.group.position.set(x, y, z); scene.add(target.group); target.o = box(x, z, 8.4, 6.4, 7, 0, y, { target: 1 }); }
+// shelled masonry house: wall panels with a broken skyline, window openings and collapsed floors
+function ruin(x, z, w, d, ry) {
+  const c = Math.cos(ry), s = Math.sin(ry), L = (a, b) => [x + a * c + b * s, z - a * s + b * c], y = ground(x, z) - .3, col = [0x9c8b70, 0x8a6650, 0xa59a86, 0x7d6a58][R() * 4 | 0], H = rr(6.5, 9), ph = rr(0, 50), P = 2 * (w + d);
+  conc.box(w + .5, .7, d + .5, x, y + .15, z, CON, ry); let run = 0; const door = R() * 4 | 0;
+  for (const [i, ax, az, bx, bz] of [[0, -1, -1, 1, -1], [1, 1, -1, 1, 1], [2, 1, 1, -1, 1], [3, -1, 1, -1, -1]]) {
+    const len = i % 2 ? d : w, n = Math.round(len / 1.7), sg = len / n, r2 = ry + (i % 2 ? Math.PI / 2 : 0);
+    for (let j = 0; j < n; j++) {
+      const t = (j + .5) / n, corner = Math.min(j, n - 1 - j) == 0, u = noise(ph + (run + j * sg) / P * 9, 3), h = clamp(H * (u * 1.75 - .35 + (corner ? .22 : 0)), i == door ? .4 : .7, H), [qx, qz] = L(lerp(ax, bx, t) * w / 2, lerp(az, bz, t) * d / 2), win = !corner && j % 2 == 1;
+      const part = (a, b) => b - a > .15 && conc.box(sg + .02, b - a, .5, qx, y + (a + b) / 2, qz, col, r2);
+      if (win && h > 2.6) { part(0, 1.3); if (h > 3.2) part(2.9, Math.min(h, 4.5)); if (h > 4.6) part(4.5, h); if (h > 6.6) part(6.3, h); } else part(0, h);
+      if (h < H - .4) conc.add(cbox(sg * .55, .55, .48, .1), qx + rr(-.3, .3) * c, y + h + .12, qz - rr(-.3, .3) * s, rr(-.3, .3), r2, rr(-.4, .4), col);
+      if (h > 1) box(qx, qz, sg / 2, .3, h, r2);
+    } run += len;
+  }
+  for (const fy of [3.4]) for (let i = 0; i < 5; i++) { const a = lerp(-w / 2, w / 2, (i + .5) / 5), [p, q] = L(a, -d / 2), k = rr(.35, 1), [e, f] = L(a, lerp(-d / 2, d / 2, k)); conc.beam(V(p, y + fy, q), V(e, y + (k > .9 ? fy : rr(.4, 2.4)), f), .22, 0x4a3a2a, .3); }
+  rubble(x + rr(-2, 2), z + rr(-2, 2), Math.max(w, d) * .62, 60);
+}
+const BAG = [0x9a8562, 0x8c7856, 0xa38f6c];
+function bags(x, z, ry, n, rows = 2) { const c = Math.cos(ry), s = Math.sin(ry); for (let r = 0; r < rows; r++) for (let i = 0; i < n - r; i++) { const a = (i - (n - r - 1) / 2) * .78, X = x + a * c, Z = z - a * s; conc.add(cbox(.82, .3, .48, .13), X, ground(X, Z) + .12 + r * .26, Z, rr(-.08, .08), ry + rr(-.12, .12), rr(-.06, .06), BAG[R() * 3 | 0]); } }
+function bunker(x, z, dir) { const y = ground(x, z) - .5, a = dir > 0 ? 0 : Math.PI, k = Math.cos(a), sl = loft([[-5.4, -4.6], [5.4, -4.6], [5.4, 4.2], [-5.4, 4.2]], [[-4.3, -3.2], [4.3, -3.2], [4.6, 3.6], [-4.6, 3.6]], 0, 2.1), cap = loft([[-4.7, -3.7], [4.7, -3.7], [4.8, 3.7], [-4.8, 3.7]], [[-3.8, -2.4], [3.8, -2.4], [4.2, 3.2], [-4.2, 3.2]], 2.6, 3.7); conc.add(sl, x, y, z, 0, a, 0, CON).add(cap, x, y, z, 0, a, 0, CON); conc.box(8.2, .8, 5.6, x, y + 2.3, z + .5 * k, 0x1c1815); for (const u of [-2.3, 2.3]) conc.box(.7, .7, .9, x + u, y + 2.3, z - 3 * k, CON); steel.cyl(.25, .25, 1.3, x + 2.5, y + 4.2, z + 2 * k, DARK); steel.cyl(.03, .05, 4, x - 3, y + 5.4, z + 2 * k, DARK, 5); box(x, z, 4.9, 4.2, 3.4); bags(x - 6.5, z - 3.6 * k, 0, 4, 3); bags(x + 6.5, z - 3.6 * k, 0, 4, 3); }
+function hedgehog(x, z) { const y = ground(x, z) + .75, a = rr(0, 6.28), p = (u, v, w) => V(x + (u * Math.cos(a) + w * Math.sin(a)) * .85, y + v * .85, z + (w * Math.cos(a) - u * Math.sin(a)) * .85); for (const [u, v, w] of [[1, 1, .3], [-1, 1, .4], [.1, .75, -1.2]]) steel.beam(p(-u, -v, -w), p(u, v, w), .16, RUST, .2); cyl(x, z, .75, 1.4); }
+function tooth(x, z) { const y = ground(x, z); conc.cyl(.28, 1.0, 1.7, x, y + .55, z, CON, 4, 0, rr(.7, .87)); cyl(x, z, .8, 1.35); }
+// burnt-out hulls from earlier attacks
+function hulk(x, z, ry, burn) { const y = ground(x, z) - .1, n = groundN(x, z), rx = clamp(-(n.x * Math.sin(ry) + n.z * Math.cos(ry)) * -.9, -.25, .25), c = Math.cos(ry), s = Math.sin(ry), B = 0x30261f, at = (a, b) => [x + a * c + b * s, z - a * s + b * c]; steel.add(loft([[-1.3, -3.2], [1.3, -3.2], [1.3, 3.3], [-1.3, 3.3]], [[-1.9, -3.6], [1.9, -3.6], [1.9, 3.7], [-1.9, 3.7]], .35, 1.1), x, y, z, rx, ry, 0, B).add(loft([[-1.9, -3.7], [1.9, -3.7], [1.9, 3.7], [-1.9, 3.7]], [[-1.6, -2], [1.6, -2], [1.75, 3.5], [-1.75, 3.5]], 1.1, 1.6), x, y, z, rx, ry, 0, B); for (const e of [-1, 1]) { const [X, Z] = at(e * 1.6, 0); steel.add(cbox(.6, .85, 6.9, .25), X, y + .45, Z, rx, ry, 0, 0x231d19); } const off = R() < .4, [tx, tz] = off ? at(3.4, 1.5) : at(0, -.2), ta = ry + rr(-1.6, 1.6), ty = off ? ground(tx, tz) + .1 : y + 1.6; steel.add(loft([[-1.4, -1.5], [1.4, -1.5], [1.5, 1.6], [-1.5, 1.6]], [[-.9, -.8], [.9, -.8], [1.1, 1.4], [-1.1, 1.4]], 0, .9), tx, ty, tz, off ? .5 : .05, ta, off ? .2 : .08, B); const bx = Math.sin(ta), bz = Math.cos(ta); steel.beam(V(tx - bx * 1.2, ty + .5, tz - bz * 1.2), V(tx - bx * 5.2, ty + (off ? -.1 : .1), tz - bz * 5.2), .22, B); box(x, z, 1.9, 3.7, 1.7, ry); if (burn) fires.push({ x, y: y + 1.6, z, s: 1.1 }); }
+function tent(x, z, ry, col) { const y = ground(x, z) - .1; corr.add(loft([[-3, -5], [3, -5], [3, 5], [-3, 5]], [[-2.6, -5], [2.6, -5], [2.6, 5], [-2.6, 5]], 0, 1.6), x, y, z, 0, ry, 0, col).add(loft([[-2.8, -5.1], [2.8, -5.1], [2.8, 5.1], [-2.8, 5.1]], [[-.1, -5.1], [.1, -5.1], [.1, 5.1], [-.1, 5.1]], 1.6, 3.2), x, y, z, 0, ry, 0, col); box(x, z, 3, 5, 3, ry); }
+const crates = (x, z, n, col) => { for (let i = 0; i < n; i++) { const X = x + (i % 3) * 1.5, Z = z + (i / 3 % 2 | 0) * 1.3; conc.add(cbox(1.35, .9, 1.1, .05), X, ground(X, Z) + .45 + (i / 6 | 0) * .92, Z, 0, rr(-.1, .1), 0, col); } box(x + 1.5, z + .6, 2.3, 1.3, .95 * Math.ceil(n / 6)); };
+
+for (const q of TOWN) ruin(...q);
+// shelled depot on the eastern flank
+store(136, 26, 10, 9, 0x8b7d66); store(168, 28, 8, 8, 0x7b6a55); column(140, -18, 2, 21, 0x8d7a62); column(150, -24, 1.5, 15, 0x86765c); rack(118, 2, 186, 2, 6.8, 4.4); shed(172, -20, 18, 22, 7, .06, 0x6f5a46); rubble(124, -10, 6, 80); rubble(156, 14, 5, 60); rubble(158, -6, 6, 70);
+// sandbagged lips and revetment boards along the main trenches
+for (const t of trenches) { const main = Math.abs(t[0][1] - t.at(-1)[1]) < 30; for (let i = 1; i < t.length; i++) { const [ax, az] = t[i - 1], [bx, bz] = t[i], L = Math.hypot(bx - ax, bz - az), ry = Math.atan2(-(bz - az), bx - ax), nx = -(bz - az) / L, nz = (bx - ax) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2; for (const e of [-1, 1]) { if (main && (e == -Math.sign(mz) || R() < .3)) bags(mx + nx * e * 3.1, mz + nz * e * 3.1, ry, Math.round(L / .8), e == -Math.sign(mz) ? 2 : 1); const px = mx + nx * e * 1.7, pz = mz + nz * e * 1.7, fl = ground(mx, mz), top = Math.max(ground(mx + nx * e * 3, mz + nz * e * 3), fl + 1) + .12; for (let q = 0; q < 4; q++) { const bh = (top - fl + .3) / 4; conc.box(L + .25, bh - .03, .12, px, fl - .3 + bh * (q + .5), pz, [0x5b4832, 0x4e3d2b, 0x675339][R() * 3 | 0], ry); } const cx = ax + nx * e * 1.55, cz = az + nz * e * 1.55; conc.box(.18, top - fl + .8, .18, cx, (top + fl) / 2 + .1, cz, 0x3f3021, ry); } } }
+for (const s of [1, -1]) {
+  for (const x of [-118, -36, 52, 128]) bunker(x, s * 102, s);
+  for (let g = 0; g < 4; g++) { const a = GAPS[g] + 14, b = GAPS[g + 1] - 14, z = s * 60; if (s < 0) for (let x = a; x < a + 17; x += 2.9) for (const r of [0, 3]) { tooth(x + r * .5, z + r); tooth(b - x + a - r * .5, z + r); } for (let i = 0; i < (s < 0 ? 2 : 6); i++) hedgehog(rr(a, b), s * rr(48, 56)); }
+  // rear camp
+  const z = s * 246, col = s > 0 ? 0x5d6245 : 0x7a5a3c, alt = s > 0 ? 0x59636a : RED;
+  shed(-80, z, 26, 18, 7, 0, s > 0 ? 0x737865 : 0x7d6b52); store(82, z + s * 6, 7, 7, s > 0 ? 0x868a74 : 0x8a6f52); store(64, z + s * 4, 5.5, 6, s > 0 ? 0x868a74 : 0x8a6f52); lattice(30, z + s * 14, 4, 26, RUST); for (const [x, o, r] of [[-52, 8, .1], [-44, -6, 1.5], [-104, 10, .2], [100, -8, 1.2], [44, 6, 0], [150, 4, .3], [153.5, 5, .3]]) cont(x, z + s * o, r, R() < .5 ? col : alt, 1 + (R() * 2 | 0));
+  for (const [x, o] of [[-150, 0], [-139, 3], [-161, 2], [128, -6], [118, 2]]) tent(x, z + s * o, rr(-.1, .1), col); for (const [x, o] of [[-30, 2], [-36, 12], [54, -10], [108, -14]]) crates(x, z + s * o, 6 + (R() * 7 | 0), s > 0 ? 0x5a6044 : 0x7b6244);
+  for (const x of [-16, 16]) { barrier(x, s * 214, 1.57); barrier(x + Math.sign(x) * 4, s * 214, 1.57); }
+  for (let i = 0; i < 6; i++) bags(rr(-190, 190), s * rr(108, 150), rr(-.3, .3), 7, 3);
+}
+{ let n = 0; while (n < 15) { const x = rr(-205, 205), z = rr(-68, 68); if (!clear(x, z, 5) || Math.abs(x - roadX(z)) < 9 || gapAt(x) < 7 || obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.br + 7)) continue; hulk(x, z, rr(0, 6.28), n < 5); n++; } }
 
 const mSteel = mat({ vc: 1, metal: .45, rough: .62 }), mConc = mat({ vc: 1, det: DET.conc, metal: 0, rough: .92, scale: .25, rust: 0x5d5042, dust: .6, heat: .15 }), mCorr = mat({ vc: 1, det: DET.corr, metal: .4, rough: .6, scale: .2, bump: .05, wear: 1.25 });
-scene.add(...steel.chunks(mSteel), ...conc.chunks(mConc), ...corr.chunks(mCorr));
+scene.add(...steel.chunks(mSteel, 60), ...conc.chunks(mConc, 60), ...corr.chunks(mCorr, 60));
 
-// ---------- crushable props: drums, poles
-export class Prop { constructor(set, i, x, z, r, h, kind) { Object.assign(this, { set, i, x, z, r, h, kind, y: ground(x, z), live: 1, vx: 0, vz: 0, vy: 0, tilt: 0, dir: 0, moving: 0, yaw: rr(0, 6) }); this.write(); } write() { const m = new T.Matrix4(), q = new T.Quaternion().setFromAxisAngle(V(Math.cos(this.dir), 0, -Math.sin(this.dir)), this.tilt).multiply(new T.Quaternion().setFromAxisAngle(V(0, 1, 0), this.yaw)); m.compose(V(this.x, this.live ? this.y + (this.kind == 'drum' ? .45 * Math.abs(Math.cos(this.tilt)) + .3 * Math.abs(Math.sin(this.tilt)) : 0) : -50, this.z), q, V(1, 1, 1)); this.set.setMatrixAt(this.i, m); this.set.instanceMatrix.needsUpdate = true; } }
-{ const b = new Batch(); b.cyl(.3, .3, .9, 0, 0, 0, 0xffffff, 14); for (const y of [-.44, -.15, .15, .44]) b.cyl(.325, .325, .05, 0, y, 0, 0xffffff, 14); const n = 90, d = new T.InstancedMesh(b.geo(), mat({ metal: .4 }), n); d.castShadow = d.receiveShadow = true; d.frustumCulled = false; const cs = [0x7c3325, 0x4f5c55, 0x9a6b22, 0x3d4a5a]; let i = 0; while (i < n) { const cx = rr(-120, 130), cz = rr(-140, 118); if (obstacles.some(o => Math.hypot(o.x - cx, o.z - cz) < o.br + 2)) continue; const k = 1 + (R() * 7 | 0); for (let j = 0; j < k && i < n; j++) { props.push(new Prop(d, i, cx + (j % 3) * .72 + rr(-.1, .1), cz + (j / 3 | 0) * .72, .32, .9, 'drum')); d.setColorAt(i, new T.Color(cs[R() * 4 | 0])); i++; } } scene.add(d);
-  const l = new Batch(); l.cyl(.07, .12, 7, 0, 3.5, 0, 0x55524a, 8); l.box(1.6, .1, .1, .7, 6.9, 0, 0x55524a); l.box(.7, .16, .3, 1.4, 6.85, 0, 0x33312d); const L = new T.InstancedMesh(l.geo(), mat({ metal: .4 }), 22); L.castShadow = true; L.frustumCulled = false; for (let k = 0; k < 22; k++) { const s = k % 2 ? 1 : -1; props.push(new Prop(L, k, s * (11.5 + (k % 3)), 200 - k * 15.5, .15, 7, 'pole')); props.at(-1).yaw = s > 0 ? Math.PI : 0; props.at(-1).write(); } scene.add(L); }
+// ---------- crushable props: drums, blasted trees, barbed wire
+export class Prop { constructor(set, i, x, z, r, h, kind) { Object.assign(this, { set, i, x, z, r, h, kind, y: ground(x, z), live: 1, vx: 0, vz: 0, vy: 0, tilt: 0, dir: 0, moving: 0, yaw: rr(0, 6) }); this.write(); } write() { const m = new T.Matrix4(), q = new T.Quaternion().setFromAxisAngle(V(Math.cos(this.dir), 0, -Math.sin(this.dir)), this.tilt).multiply(new T.Quaternion().setFromAxisAngle(V(0, 1, 0), this.yaw)); if (this.kind == 'wire') q.setFromAxisAngle(V(0, 1, 0), this.yaw); m.compose(V(this.x, this.live ? this.y + (this.kind == 'drum' ? .45 * Math.abs(Math.cos(this.tilt)) + .3 * Math.abs(Math.sin(this.tilt)) : 0) : -50, this.z), q, V(1, this.kind == 'wire' ? 1 - this.tilt * .55 : 1, 1)); this.set.setMatrixAt(this.i, m); this.set.instanceMatrix.needsUpdate = true; } }
+{
+  const free = (x, z, r) => !obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.br + r), inst = (b, m, n) => { const o = new T.InstancedMesh(b.geo(), m, n); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; scene.add(o); return o; };
+  // instances grouped into culled tiles
+  const place = (b, m, list, make, sz, shadow = true) => { const g = b.geo(), T0 = new Map(); for (const q of list) { const k = Math.floor(q[0] / sz) + ',' + Math.floor(q[1] / sz); T0.has(k) ? T0.get(k).push(q) : T0.set(k, [q]); } for (const l of T0.values()) { const o = new T.InstancedMesh(g, m, l.length); o.castShadow = shadow; o.receiveShadow = true; const c = V(); l.forEach(q => c.add(V(q[0], ground(q[0], q[1]), q[1]))); c.divideScalar(l.length); o.boundingSphere = new T.Sphere(c, Math.max(...l.map(q => Math.hypot(q[0] - c.x, q[1] - c.z))) + 14); l.forEach((q, i) => make(o, i, ...q)); scene.add(o); } };
+  const b = new Batch(); b.cyl(.3, .3, .9, 0, 0, 0, 0xffffff, 14); for (const y of [-.44, -.15, .15, .44]) b.cyl(.325, .325, .05, 0, y, 0, 0xffffff, 14); const n = 80, d = inst(b, mat({ metal: .4 }), n), cs = [0x7c3325, 0x4f5c55, 0x9a6b22, 0x3d4a5a]; let i = 0;
+  while (i < n) { const s = R() < .5 ? 1 : -1, cx = rr(-190, 190), cz = R() < .3 ? rr(-60, 60) : s * rr(205, 265); if (!free(cx, cz, 2) || Math.abs(cx) < 14) continue; const k = 1 + (R() * 7 | 0); for (let j = 0; j < k && i < n; j++) { props.push(new Prop(d, i, cx + (j % 3) * .72 + rr(-.1, .1), cz + (j / 3 | 0) * .72, .32, .9, 'drum')); d.setColorAt(i, new T.Color(cs[R() * 4 | 0])); i++; } }
+  // splintered trunks, thickest on the western flank
+  const bark = mat({ vc: 1, det: DET.leather, metal: 0, rough: .95, scale: .5, rust: 0x2a2019, dust: .4 });
+  for (let v = 0; v < 3; v++) { const t = new Batch(), h = [6.5, 4.2, 8.5][v], K = 0x43362a; let px = 0, pz = 0, py = -.4; for (let k = 0; k < 4; k++) { const nx = px + rr(-.3, .3), nz = pz + rr(-.3, .3), ny = py + h / 4; t.beam(V(px, py, pz), V(nx, ny, nz), .42 - k * .08, K); if (k > 1) for (let q = 0; q < 2; q++) { const a = rr(0, 6.28), l = rr(.7, 2); t.beam(V(nx, ny - .3, nz), V(nx + Math.cos(a) * l, ny + rr(.2, 1), nz + Math.sin(a) * l), .1, K); } px = nx; pz = nz; py = ny; } for (let q = 0; q < 3; q++) t.beam(V(px, py - .2, pz), V(px + rr(-.12, .12), py + rr(.4, .9), pz + rr(-.12, .12)), .07, 0x8a6f4c);
+    const m = 62, at = []; while (at.length < m) { const w = R() < .55, x = w ? rr(-222, -108) : rr(-222, 222), z = w ? rr(-70, 70) : (R() - R()) * 200; if (!clear(x, z, 2) || !free(x, z, 1.5) || Math.abs(x - roadX(z)) < 9 || gapAt(x) < 6) continue; at.push([x, z]); } place(t, bark, at, (o, k, x, z) => props.push(new Prop(o, k, x, z, .25, h, 'pole')), 110); }
+  // concertina wire in front of both trenches
+  const w = new Batch(); { const pt = a => V(a / 26 * 6 - 3, .55 + Math.sin(a) * .52, Math.cos(a) * .52), n = 13 * 5; for (let a = 0; a < n; a++) w.beam(pt(a / n * 26 * 1), pt((a + 1) / n * 26), .028, 0x6f6a62); for (const x of [-3, 0, 3]) { w.beam(V(x, -.3, -.4), V(x, 1.25, .1), .06, 0x3a332c); w.beam(V(x, -.3, .5), V(x, 1.25, .1), .06, 0x3a332c); } }
+  const spots = []; for (const s of [1, -1]) for (const o of [0, 7]) for (let x = -210; x < 212; x += 6.1) if (gapAt(x) > 9 && noise(x * .06, o + s * 3) > .3 && free(x, s * (68 - o), 2)) spots.push([x, s * (68 - o)]); place(w, mat({ vc: 1, metal: .7, rough: .5 }), spots, (o, k, x, z) => { const p = new Prop(o, k, x, z, 2, 1.1, 'wire'); p.yaw = rr(-.08, .08); p.write(); props.push(p); }, 70, false);
+}
 
 // ---------- light
 export const sun = new T.DirectionalLight(0xffd2a0, 5.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .06; scene.add(sun, sun.target);
-export function aimSun(p, r) { const c = sun.shadow.camera; if (c.right !== r) { c.left = c.bottom = -r; c.right = c.top = r; c.near = 1; c.far = 340; c.updateProjectionMatrix(); } const s = r * 2 / 2048 * 4; sun.target.position.set(Math.round(p.x / s) * s, 0, Math.round(p.z / s) * s); sun.position.copy(sun.target.position).addScaledVector(SUN, 170); sun.target.updateMatrixWorld(); }
+export function aimSun(p, r) { const c = sun.shadow.camera; if (c.right !== r) { c.left = c.bottom = -r; c.right = c.top = r; c.near = 1; c.far = 380; c.updateProjectionMatrix(); } const s = r * 2 / 2048 * 4; sun.target.position.set(Math.round(p.x / s) * s, 0, Math.round(p.z / s) * s); sun.position.copy(sun.target.position).addScaledVector(SUN, 170); sun.target.updateMatrixWorld(); }
 scene.add(new T.HemisphereLight(0xc4a88c, 0x3a2a1c, .72));
 export function skyEnv(renderer) { const s = new T.Scene(), m = new T.Mesh(new T.SphereGeometry(10, 32, 16), new T.ShaderMaterial({ side: T.BackSide, uniforms: { s: { value: SUN } }, vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 d;uniform vec3 s;void main(){vec3 v=normalize(d);vec3 c=mix(vec3(.62,.45,.29),vec3(.42,.38,.33),smoothstep(0.,.8,v.y));c=mix(c,vec3(.16,.11,.07),smoothstep(.02,-.25,v.y));c+=vec3(1.,.75,.45)*(pow(max(dot(v,s),0.),24.)*3.);gl_FragColor=vec4(c,1.);}' })); s.add(m); const p = new T.PMREMGenerator(renderer); scene.environment = p.fromScene(s, .03).texture; scene.environmentIntensity = .42; }
 
@@ -130,14 +182,18 @@ export function rayStatic(o, d, max, skipLow = 0) {
   return hit ? { d: best, o: hit, n, p: V().copy(o).addScaledVector(d, best) } : null;
 }
 // push a circle out of static geometry; returns impact normal*depth or null
-export function pushOut(x, z, r, out) { let any = false; out.x = out.z = 0; for (const b of obstacles) { if (!b.live || b.h < .5) continue; const dx = x + out.x - b.x, dz = z + out.z - b.z; if (dx * dx + dz * dz > (b.br + r) ** 2) continue; if (b.k == 'cyl') { const d = Math.hypot(dx, dz) || .01, q = b.r + r - d; if (q > 0) { out.x += dx / d * q; out.z += dz / d * q; any = true; } } else { const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c, cx = clamp(lx, -b.hx, b.hx), cz = clamp(lz, -b.hz, b.hz); let ux = lx - cx, uz = lz - cz, d = Math.hypot(ux, uz), q; if (d > r) continue; if (d < 1e-4) { const a = b.hx - Math.abs(lx), c = b.hz - Math.abs(lz); if (a < c) { ux = Math.sign(lx) || 1; uz = 0; q = a + r; } else { ux = 0; uz = Math.sign(lz) || 1; q = c + r; } } else { ux /= d; uz /= d; q = r - d; } out.x += (ux * b.c + uz * b.s) * q; out.z += (-ux * b.s + uz * b.c) * q; any = true; } } return any; }
+const HC = 16, hash = new Map(), hkey = (i, j) => i * 4096 + j; for (const b of obstacles) { const r = b.br + 4; for (let i = Math.floor((b.x - r) / HC); i <= Math.floor((b.x + r) / HC); i++) for (let j = Math.floor((b.z - r) / HC); j <= Math.floor((b.z + r) / HC); j++) { const k = hkey(i, j); hash.has(k) ? hash.get(k).push(b) : hash.set(k, [b]); } }
+export function pushOut(x, z, r, out) { let any = false; out.x = out.z = 0; const near = hash.get(hkey(Math.floor(x / HC), Math.floor(z / HC))); if (near) for (const b of near) { if (!b.live || b.h < .5) continue; const dx = x + out.x - b.x, dz = z + out.z - b.z; if (dx * dx + dz * dz > (b.br + r) ** 2) continue; if (b.k == 'cyl') { const d = Math.hypot(dx, dz) || .01, q = b.r + r - d; if (q > 0) { out.x += dx / d * q; out.z += dz / d * q; any = true; } } else { const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c, cx = clamp(lx, -b.hx, b.hx), cz = clamp(lz, -b.hz, b.hz); let ux = lx - cx, uz = lz - cz, d = Math.hypot(ux, uz), q; if (d > r) continue; if (d < 1e-4) { const a = b.hx - Math.abs(lx), c = b.hz - Math.abs(lz); if (a < c) { ux = Math.sign(lx) || 1; uz = 0; q = a + r; } else { ux = 0; uz = Math.sign(lz) || 1; q = c + r; } } else { ux /= d; uz /= d; q = r - d; } out.x += (ux * b.c + uz * b.s) * q; out.z += (-ux * b.s + uz * b.c) * q; any = true; } } return any; }
 
-// ---------- nav grid + A*
-const NG = 90, NC = 4, blocked = new Uint8Array(NG * NG); const cell = v => clamp(Math.floor(v / NC + NG / 2), 0, NG - 1), pos = i => (i - NG / 2 + .5) * NC;
-{ const o = {}; for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) blocked[j * NG + i] = pushOut(pos(i), pos(j), 2.7, o) ? 1 : 0; }
+// ---------- nav grid + A* (binary heap)
+const NG = 150, NC = 4, blocked = new Uint8Array(NG * NG), cell = v => clamp(Math.floor(v / NC + NG / 2), 0, NG - 1), pos = i => (i - NG / 2 + .5) * NC;
+{ const o = {}; for (let j = 0; j < NG; j++) for (let i = 0; i < NG; i++) blocked[j * NG + i] = Math.abs(pos(i)) > BX || Math.abs(pos(j)) > BZ || pushOut(pos(i), pos(j), 2.7, o) ? 1 : 0; }
 export const isFree = (x, z) => !blocked[cell(z) * NG + cell(x)];
+const G0 = new Float32Array(NG * NG), FR = new Int32Array(NG * NG), hk = [], hv = [];
+function put(k, v) { let i = hk.length; hk.push(k); hv.push(v); while (i) { const p = i - 1 >> 1; if (hk[p] <= k) break; hk[i] = hk[p]; hv[i] = hv[p]; i = p; } hk[i] = k; hv[i] = v; }
+function take() { const r = hv[0], k = hk.pop(), v = hv.pop(), n = hk.length; if (n) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= n) break; if (c + 1 < n && hk[c + 1] < hk[c]) c++; if (hk[c] >= k) break; hk[i] = hk[c]; hv[i] = hv[c]; i = c; } hk[i] = k; hv[i] = v; } return r; }
 export function path(x0, z0, x1, z1) {
-  let s = cell(z0) * NG + cell(x0), e = cell(z1) * NG + cell(x1); if (blocked[e]) return null; const g = new Float32Array(NG * NG).fill(1e9), from = new Int32Array(NG * NG).fill(-1), open = [[0, s]]; g[s] = 0; let it = 0; const ex = e % NG, ey = e / NG | 0;
-  while (open.length && it++ < 6000) { let k = 0; for (let i = 1; i < open.length; i++) if (open[i][0] < open[k][0]) k = i; const c = open[k][1]; open[k] = open.at(-1); open.pop(); if (c === e) { const r = []; let q = e; while (q >= 0) { r.push([pos(q % NG), pos(q / NG | 0)]); q = from[q]; } return r.reverse(); } const cx = c % NG, cy = c / NG | 0; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { if (!dx && !dy) continue; const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= NG || ny >= NG) continue; const n = ny * NG + nx; if (blocked[n] || (dx && dy && (blocked[cy * NG + nx] || blocked[ny * NG + cx]))) continue; const w = g[c] + (dx && dy ? 1.414 : 1); if (w < g[n]) { g[n] = w; from[n] = c; open.push([w + Math.hypot(nx - ex, ny - ey), n]); } } }
+  const s = cell(z0) * NG + cell(x0), e = cell(z1) * NG + cell(x1); if (blocked[e]) return null; G0.fill(1e9); FR.fill(-1); hk.length = hv.length = 0; G0[s] = 0; put(0, s); const ex = e % NG, ey = e / NG | 0; let it = 0;
+  while (hk.length && it++ < 9000) { const c = take(); if (c === e) { const r = []; let q = e; while (q >= 0) { r.push([pos(q % NG), pos(q / NG | 0)]); q = FR[q]; } return r.reverse(); } const cx = c % NG, cy = c / NG | 0; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) { if (!dx && !dy) continue; const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= NG || ny >= NG) continue; const n = ny * NG + nx; if (blocked[n] || (dx && dy && (blocked[cy * NG + nx] || blocked[ny * NG + cx]))) continue; const w = G0[c] + (dx && dy ? 1.414 : 1); if (w < G0[n]) { G0[n] = w; FR[n] = c; put(w + Math.hypot(nx - ex, ny - ey), n); } } }
   return null;
 }

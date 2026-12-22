@@ -74,7 +74,7 @@ export function mat(o = {}) {
       vWP=(modelMatrix*wq).xyz; vWN=mat3(modelMatrix)*wn;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + headF)
       .replace('#include <map_fragment>', `
-      if(uCut>.5){ vec3 ax=uFocus-uEye; float L=length(ax); ax/=L; vec3 q=vWP-uEye; float t=dot(q,ax); float r=length(q-ax*t);
+      if(uCut>.5&&uGround<.5){ vec3 ax=uFocus-uEye; float L=length(ax); ax/=L; vec3 q=vWP-uEye; float t=dot(q,ax); float r=length(q-ax*t);
         if(t<L-5. && vWP.y>uFocus.y+2.6 && r<9.){ if(h21(gl_FragCoord.xy)<smoothstep(9.,5.,r)*.93) discard; } }
       vec3 an=abs(vON); vec2 duv = (an.y>an.x&&an.y>an.z)?vOP.xz:(an.x>an.z?vOP.zy:vOP.xy); duv*=uScale; dT=texture2D(uDet,duv);
       float big=vn(vWP.xz*.21+vWP.y*.3); float up=normalize(vWN).y;
@@ -83,15 +83,15 @@ export function mat(o = {}) {
       diffuseColor.rgb=mix(diffuseColor.rgb,uRust*(.6+dT.r*.7),wearK); edK=vE*smoothstep(.42,.74,dT.r*.55+vn(vOP.xy*uScale*17.+vOP.z*uScale*23.)*.62)*uWear; diffuseColor.rgb=mix(diffuseColor.rgb,uEdge*(.6+dT.r*.6),clamp(edK,0.,1.)*.85);
       float du=uDust*clamp(smoothstep(.35,.95,up)*(.35+.65*vn(vOP.xz*1.7))+smoothstep(2.6,0.,vWP.y)*.45*(.5+.5*big),0.,1.)*(1.-wearK*.4);
       vec3 sandC=vec3(.50,.345,.205);
-      if(uGround>.5){ float a=vn(vWP.xz*.035),b=vn(vWP.xz*.11+9.)*.7+vn(vWP.xz*.47)*.3,f=smoothstep(185.,120.,length(vWP.xz*vec2(1.,.95)));
-        float g=clamp(f*(.55+1.1*a)+.16-.45*b,0.,1.); vec3 grav=vec3(.165,.128,.095); diffuseColor.rgb=mix(sandC*(.45+.62*b),grav*(.7+.6*b),g*.85)*dT.r*1.5;
-        float oil=smoothstep(.66,.92,vn(vWP.xz*.13+40.)*.72+vn(vWP.xz*.7)*.22+vn(vWP.xz*2.9)*.12)*f; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.035,.027,.021),oil*.8); wearK=oil; }
+      if(uGround>.5){ float a=vn(vWP.xz*.035),b=vn(vWP.xz*.11+9.)*.7+vn(vWP.xz*.47)*.3,f=smoothstep(215.,60.,abs(vWP.z))*smoothstep(290.,215.,abs(vWP.x)); edK=0.;
+        float g=clamp(f*(.45+1.*a)+vE*1.1+.1-.42*b,0.,1.); vec3 grav=mix(vec3(.138,.098,.068),vec3(.062,.045,.033),smoothstep(.1,.9,vE)); diffuseColor.rgb=mix(sandC*(.45+.62*b),grav*(.7+.6*b),g*.85)*dT.r*1.5;
+        float oil=smoothstep(.66,.92,vn(vWP.xz*.13+40.)*.72+vn(vWP.xz*.7)*.22+vn(vWP.xz*2.9)*.12)*clamp(f*.35+vE*.75,0.,1.); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.048,.036,.027),oil*.85); wearK=oil; }
       else diffuseColor.rgb=mix(diffuseColor.rgb,sandC*.85,du*.72);`)
-      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=roughness; if(uGround>.5) roughnessFactor=mix(.96,.28,wearK); else roughnessFactor=clamp(mix(roughness+(.7-dT.r)*.35,.88,max(wearK,du*.8)),.18,1.);`)
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor=roughness; if(uGround>.5) roughnessFactor=mix(.96,.5,wearK); else roughnessFactor=clamp(mix(roughness+(.7-dT.r)*.35,.88,max(wearK,du*.8)),.18,1.);`)
       .replace('#include <metalnessmap_fragment>', `float metalnessFactor=mix(metalness*(1.-du*.8)*(1.-wearK*.6),.75,clamp(edK,0.,1.)*.8);`)
       .replace('#include <normal_fragment_maps>', `{ float H=dT.b*${(o.bump ?? .035).toFixed(4)}/max(uScale,.01)*.4; vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition); vec3 r1=cross(sy,normal),r2=cross(normal,sx); float det=dot(sx,r1); vec3 g=sign(det)*(dFdx(H)*r1+dFdy(H)*r2); float fd=1./(1.+vViewPosition.z*vViewPosition.z*.0006); normal=normalize(abs(det)*normal-g*fd); }`)
       .replace('#include <opaque_fragment>', `
-      if(uThermal>.5){ float n=dot(normal,normalize(vViewPosition)); float base=uHeat*(.72+.28*n)+dT.r*.05+max(up,0.)*.05; outgoingLight=vec3(base); }
+      if(uThermal>.5){ float n=dot(normal,normalize(vViewPosition)); float base=uHeat*(.72+.28*n)+dT.r*.05+max(up,0.)*.05; vec3 tn=normalize(vWN); if(uGround>.5) base=.14+.16*(dot(tn,vec3(-.62,.5,.46))-.5)+dT.r*.05-vE*.035; else if(uHeat<.25) base+=.05*dot(tn,vec3(-.62,.5,.46)); outgoingLight=vec3(base); }
       #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'w' + (o.bump ?? .035);
@@ -119,7 +119,7 @@ export class Batch {
     return this;
   }
   geo() { const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new T.Float32BufferAttribute(this.c, 3)); g.setAttribute('aE', new T.Float32BufferAttribute(this.e, 1)); g.computeBoundingSphere(); return g; }
-  // split into spatial cells so off-screen parts of the refinery are culled
+  // split into spatial cells so off-screen parts of the map are culled
   chunks(m, size = 44) {
     const cells = new Map(), out = []; for (let i = 0; i < this.p.length; i += 9) { const x = (this.p[i] + this.p[i + 3] + this.p[i + 6]) / 3, z = (this.p[i + 2] + this.p[i + 5] + this.p[i + 8]) / 3, k = Math.floor(x / size) + ',' + Math.floor(z / size); let c = cells.get(k); if (!c) cells.set(k, c = new Batch()); for (let j = 0; j < 9; j++) { c.p.push(this.p[i + j]); c.n.push(this.n[i + j]); c.c.push(this.c[i + j]); } for (let j = 0; j < 3; j++) c.e.push(this.e[i / 3 + j]); }
     for (const c of cells.values()) out.push(c.mesh(m)); return out;
