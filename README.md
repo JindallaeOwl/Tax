@@ -33,7 +33,7 @@ python3 -m http.server 8000 -d game
 - `game/` 게임 전체. 이 폴더만 있으면 실행됩니다.
 - `bake/` 텍스처와 모델을 만드는 원본. 저장소 루트에서 실행합니다.
   - `sim.cpp` + `pack.py`: 연기와 폭발 유체 시뮬레이션 → `game/tex/`
-  - `sculpt.cpp` + `pack2.py`: 손, 핸들, 포미 모델 → `game/tex/sculpt.json`
+  - `sculpt.cpp` + `decimate.mjs`: 손, 핸들, 포미 모델 → `game/tex/sculpt.json`
   - `kr.py` + `fonts.sh`: 화면에 쓰인 한글만 담은 글꼴. JS의 한글 문구를 바꾸면 다시 실행해야 합니다.
 - `tools/` Playwright 화면 캡처와 입력 점검 스크립트
 - `licenses/` three.js, Galmuri, B612 라이선스

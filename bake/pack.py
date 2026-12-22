@@ -4,8 +4,8 @@ for k in range(4):
     if k==3:a=a.resize((1024,1024),Image.BOX);b=b.resize((1024,1024),Image.BOX)
     w,h=a.size;o=Image.new('RGB',(w,h*2));o.paste(a,(0,0));o.paste(b,(0,h))
     n=['lightA','lightB','density','motion'][k]
-    if k==2: o.save(f'game/tex/{n}.png',optimize=True)
-    elif k==3: o.save(f'game/tex/{n}.png',optimize=True)
+    if k==2: o.save(f'game/tex/{n}.webp',lossless=True,quality=100,method=5,exact=True)
+    elif k==3: o.save(f'game/tex/{n}.webp',lossless=True,quality=100,method=5,exact=True)
     else: o.save(f'game/tex/{n}.jpg',quality=88,subsampling=0)
 # preview
 def pv(p):

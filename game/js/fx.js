@@ -10,7 +10,7 @@ const NL = 4; export const lights = Array.from({ length: NL }, () => ({ p: V(), 
 const real = [0, 1, 2].map(() => { const l = new T.PointLight(0xffa050, 0, 90, 2); scene.add(l); return l; });
 export const shocks = []; export const smoke = [];
 export async function load() {
-  await Promise.all([['A', 'lightA.jpg'], ['B', 'lightB.jpg'], ['D', 'density.png'], ['M', 'motion.png']].map(async ([k, f]) => {
+  await Promise.all([['A', 'lightA.jpg'], ['B', 'lightB.jpg'], ['D', 'density.webp'], ['M', 'motion.webp']].map(async ([k, f]) => {
     const r = await fetch('tex/' + f); if (!r.ok) throw new Error(f + ' ' + r.status); const b = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
     const t = new T.Texture(b); t.flipY = false; t.minFilter = k == 'M' ? T.LinearFilter : T.LinearMipmapLinearFilter; t.generateMipmaps = k != 'M'; t.needsUpdate = true; tex[k] = t; mP.uniforms['t' + k].value = t;
   }));

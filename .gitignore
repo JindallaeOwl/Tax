@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 bake/sim
 bake/sculpt
 bake/*.ppm
