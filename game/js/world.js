@@ -114,11 +114,11 @@ function ruin(x, z, w, d, ry) {
       const S0 = { house: H0, x: qx, z: qz, y, h, w: sg, ry: r2, live: 1, parts: [], o: null }, part = (a, b) => b - a > .15 && S0.parts.push(Object.assign(add([sg + .02, b - a, .5], V(qx, y + (a + b) / 2, qz), E(0, r2, 0), col), { off: [run + (j + .5) * sg, y + (a + b) / 2 + 50, 0] })); H0.segs.push(S0);
       if (win && h > 2.6) { part(0, 1.3); if (h > 3.2) part(2.9, Math.min(h, 4.5)); if (h > 4.6) part(4.5, h); if (h > 6.6) part(6.3, h); } else part(0, h);
       if (h < H - .4) { const p = V(qx + rr(-.3, .3) * c, y + h + .12, qz - rr(-.3, .3) * s); S0.parts.push(add([sg * .55, .55, .48], p, E(rr(-.3, .3), r2, rr(-.4, .4)), col)); }
-      if (h > 1) S0.o = box(qx, qz, sg / 2, .3, h, r2, undefined, { seg: S0 });
+      S0.max = S0.hp = .3 + h * .42; if (h > 1) S0.o = box(qx, qz, sg / 2, .3, h, r2, undefined, { seg: S0 });
     } run += len;
   }
   for (const fy of [3.4]) for (let i = 0; i < 5; i++) { const a = lerp(-w / 2, w / 2, (i + .5) / 5), [p, q] = L(a, -d / 2), k = rr(.35, 1), [e, f] = L(a, lerp(-d / 2, d / 2, k)); const A = V(p, y + fy, q), B = V(e, y + (k > .9 ? fy : rr(.4, 2.4)), f), D = V().subVectors(B, A), o = add([.22, .3, D.length()], A.clone().add(B).multiplyScalar(.5), new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(V(), D, V(0, 1, 0))), 0x4a3a2a); o.seg = H0.segs.slice(0, Math.round(w / 1.7)).reduce((m, g) => Math.hypot(g.x - p, g.z - q) < Math.hypot(m.x - p, m.z - q) ? g : m); H0.beams.push(o); }
-  const g = new T.BoxGeometry(1, 1, 1), M = H0.mesh = new T.InstancedMesh(g, wallMat, all.length), off = new Float32Array(all.length * 3), m4 = new T.Matrix4(), cl = new T.Color(); all.forEach((o, i) => { M.setMatrixAt(i, m4.compose(o.p, o.q, V(...o.size))); M.setColorAt(i, cl.set(o.col)); off.set(o.off || [i * 1.7, 9 + i, i], i * 3); }); g.setAttribute('aO', new T.InstancedBufferAttribute(off, 3)); M.castShadow = M.receiveShadow = true; M.boundingSphere = new T.Sphere(V(x, y + 3, z), 24); scene.add(M);
+  const g = new T.BoxGeometry(1, 1, 1), M = H0.mesh = new T.InstancedMesh(g, wallMat, all.length), off = new Float32Array(all.length * 3), m4 = new T.Matrix4(), cl = new T.Color(); all.forEach((o, i) => { M.setMatrixAt(i, m4.compose(o.p, o.q, V(...o.size))); M.setColorAt(i, cl.set(o.col)); off.set(o.off || [i * 1.7, 9 + i, i], i * 3); }); g.setAttribute('aO', new T.InstancedBufferAttribute(off, 3)); g.setAttribute('aC', new T.InstancedBufferAttribute(new Float32Array(all.length), 1)); M.castShadow = M.receiveShadow = true; M.boundingSphere = new T.Sphere(V(x, y + 3, z), 24); scene.add(M);
   rubble(x + rr(-2, 2), z + rr(-2, 2), Math.max(w, d) * .62, 60);
 }
 const BAG = [0x9a8562, 0x8c7856, 0xa38f6c];

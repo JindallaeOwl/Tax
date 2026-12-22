@@ -68,20 +68,22 @@ export function mat(o = {}) {
   const u = m.userData.u = { uDet: { value: o.det ?? DET.plate }, uScale: { value: o.scale ?? .4 }, uHeat: { value: o.heat ?? .16 }, uWear: { value: o.wear ?? 1 }, uDust: { value: o.dust ?? .8 }, uGround: { value: o.ground ? 1 : 0 }, uRust: { value: new T.Color(o.rust ?? 0x5a3018) }, uEdge: { value: new T.Color(o.edge ?? 0x6b5a48) }, ...U, ...(o.inside ? { uThermal: { value: 0 }, uCut: { value: 0 } } : {}) };
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aE;\n' + (o.piece ? 'attribute vec3 aO;\n' : '') + headV).replace('#include <fog_vertex>', `#include <fog_vertex>
-      vE=aE;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aE;\n' + (o.piece ? 'attribute vec3 aO;\nattribute float aC;\nvarying float vC;\n' : '') + headV).replace('#include <fog_vertex>', `#include <fog_vertex>
+      vE=aE;${o.piece ? 'vC=aC;' : ''}
       vOP=position${o.piece ? '*vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz))+aO+(aO.y==0.?vec3(.37,.71,.53)*float(gl_InstanceID):vec3(0.))' : ''}; vON=normal; vec4 wq=vec4(position,1.); vec3 wn=normal;
       #ifdef USE_INSTANCING
         wq=instanceMatrix*wq; wn=mat3(instanceMatrix)*wn;
       #endif
       vWP=(modelMatrix*wq).xyz; vWN=mat3(modelMatrix)*wn;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + headF)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (o.piece ? 'varying float vC;\n' : '') + headF)
       .replace('#include <map_fragment>', `
       if(uCut>.5&&uGround<.5){ vec3 ax=uFocus-uEye; float L=length(ax); ax/=L; vec3 q=vWP-uEye; float t=dot(q,ax); float r=length(q-ax*t);
         if(t<L-5. && vWP.y>uFocus.y+2.6 && r<9.){ if(h21(gl_FragCoord.xy)<smoothstep(9.,5.,r)*.93) discard; } }
       vec3 an=abs(vON); vec2 duv = (an.y>an.x&&an.y>an.z)?vOP.xz:(an.x>an.z?vOP.zy:vOP.xy); duv*=uScale; dT=texture2D(uDet,duv);
       float big=vn(vWP.xz*.21+vWP.y*.3); float up=normalize(vWN).y;
       diffuseColor.rgb*=dT.r*1.35*(.86+.28*big);
+      ${o.piece ? `if(vC>.01){ vec2 cu=duv/uScale; cu+=(vec2(vn(cu*3.1),vn(cu*3.1+7.))-.5)*.35; float c1=abs(vn(cu*.95)-.5),c2=abs(vn(cu*1.9+31.)-.5); // fractures open up as the wall weakens
+        float cr=max(smoothstep(.012+.035*vC,.0,c1),smoothstep(.006+.03*vC,.0,c2)*smoothstep(.3,.7,vC)); diffuseColor.rgb*=1.-.88*cr*smoothstep(0.,.25,vC); }` : ''}
       wearK=smoothstep(.35,.75,dT.g*uWear*(.6+.8*big));
       diffuseColor.rgb=mix(diffuseColor.rgb,uRust*(.6+dT.r*.7),wearK); edK=vE*smoothstep(.42,.74,dT.r*.55+vn(vOP.xy*uScale*17.+vOP.z*uScale*23.)*.62)*uWear; diffuseColor.rgb=mix(diffuseColor.rgb,uEdge*(.6+dT.r*.6),clamp(edK,0.,1.)*.85);
       float du=uDust*clamp(smoothstep(.35,.95,up)*(.35+.65*vn(vOP.xz*1.7))+smoothstep(2.6,0.,vWP.y)*.45*(.5+.5*big),0.,1.)*(1.-wearK*.4);

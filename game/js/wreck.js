@@ -26,8 +26,17 @@ function shatter(p, f) {
 const dust = (x, y, z, k, vx = 0, vz = 0) => FX.puff({ x: x + rnd(-.8, .8), y, z: z + rnd(-.8, .8), vx: vx + rnd(-1.6, 1.6), vy: rnd(.3, 2), vz: vz + rnd(-1.6, 1.6), s0: 1.1 * k, s1: rnd(4.5, 7.5) * k, life: rnd(2.4, 5), f0: rnd(14), c: [.56, .49, .40], al: .5, drag: 1.7, fi: .03, fo: .35 });
 function release(s, dx, dz) { // take the segment out of the building
   s.live = 0; if (s.o) s.o.live = 0; reblock(s.x, s.z); const h = s.house; h.down++; const L = h.segs, i = L.indexOf(s);
-  for (const e of [-1, 1]) { const q = L[(i + e + L.length) % L.length]; if (!q.live || q.h < 1.6 || q.due) continue; const other = L[(i + 2 * e + L.length) % L.length]; if (Math.random() < (other.live ? .16 + q.h * .05 : 1)) { q.due = 1; queue.push({ s: q, t: rnd(.12, .6), dx, dz }); } }
+  for (const e of [-1, 1]) { const q = L[(i + e + L.length) % L.length]; if (!q.live || q.h < 1.6 || q.due) continue; const other = L[(i + 2 * e + L.length) % L.length]; if (other.live) hitSeg(q, q.max * rnd(.05, .2), dx, dz, 2, 1); else if (Math.random() < .6) { q.due = 1; queue.push({ s: q, t: rnd(.12, .6), dx, dz }); } }
   for (const b of h.beams) if (!b.free && (b.seg == s || h.down > L.length * .45)) { b.free = 1; const k = body(h.mesh, b.i, ...b.size.map(v => v / 2), b.p.x, b.p.y, b.p.z, b.q); k.wx = rnd(-.4, .4); k.wz = rnd(-.4, .4); k.big = false; }
+}
+const RAM = .085, _r = new T.Quaternion(), _a = V();
+// wear a wall down; it cracks and leans away from the blow, and only falls once its strength is gone
+export function hitSeg(s, dmg, dx, dz, sp, quiet) {
+  if (!s.live || dmg <= 0) return false; s.hp -= dmg; if (s.hp <= 0) { breakSeg(s, dx, dz, sp); return true; }
+  const k = 1 - s.hp / s.max, M = s.house.mesh, lean = (k - (s.lean || 0)) * .075; s.lean = k; _r.setFromAxisAngle(_a.set(dz, 0, -dx), lean);
+  for (const p of s.parts) { p.p.x -= s.x; p.p.y -= s.y; p.p.z -= s.z; p.p.applyQuaternion(_r); p.p.x += s.x; p.p.y += s.y; p.p.z += s.z; p.q.premultiply(_r); M.setMatrixAt(p.i, _m.compose(p.p, p.q, _s.set(...p.size))); M.geometry.attributes.aC.array[p.i] = k; } M.geometry.attributes.aC.needsUpdate = true; dirty.add(M);
+  if (!quiet) { const n = Math.min(5, 1 + dmg * 2 | 0); for (let i = 0; i < n; i++) { const r = rnd(.07, .17), b = chunk(r, r * .8, r, s.x - dx * .5 + rnd(-.7, .7), s.y + rnd(.6, Math.max(1, Math.min(s.h, 3.4))), s.z - dz * .5 + rnd(-.7, .7), s.parts[0].q, s.parts[0].col); b.vx = -dx * rnd(.5, 2.5) + rnd(-1, 1); b.vz = -dz * rnd(.5, 2.5) + rnd(-1, 1); b.vy = rnd(0, 2); b.wx = rnd(-5, 5); b.wz = rnd(-5, 5); } dust(s.x - dx * .5, s.y + rnd(.5, 2.4), s.z - dz * .5, .6); SND.play('crumble', { x: s.x, y: s.y, z: s.z }, .3); }
+  return false;
 }
 export function breakSeg(s, dx, dz, sp) {
   if (!s.live) return; release(s, dx, dz);
@@ -39,7 +48,7 @@ function topple(s, dx, dz) { // the whole panel tips over its foot and breaks wh
   for (const p of s.parts) { const b = body(s.house.mesh, p.i, p.size[0] / 2, p.size[1] / 2, p.size[2] / 2, p.p.x, p.p.y, p.p.z, p.q), h = p.p.y - s.y; b.col = p.col; b.wx = nz * w; b.wz = -nx * w; b.vx = nx * w * h; b.vz = nz * w * h; b.tip = 1; } dust(s.x, s.y + s.h * .7, s.z, .6);
 }
 export function blast(p, r, sp = 9) {
-  for (const h of houses) { if (Math.hypot(h.x - p.x, h.z - p.z) > h.r + r) continue; for (const s of h.segs) { if (!s.live || p.y > s.y + s.h + 1.5) continue; const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz) || .1; if (d < r) breakSeg(s, dx / d, dz / d, sp * (1 - d / r) + 2); } }
+  for (const h of houses) { if (Math.hypot(h.x - p.x, h.z - p.z) > h.r + r) continue; for (const s of h.segs) { if (!s.live || p.y > s.y + s.h + 1.5) continue; const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz) || .1; if (d < r) hitSeg(s, sp * .5 * (1 - d / r), dx / d, dz / d, sp * (1 - d / r) + 2); } }
   for (const b of bodies) { const dx = b.x - p.x, dy = b.y - p.y + .8, dz = b.z - p.z, d = Math.hypot(dx, dy, dz) || .1; if (d > r * 1.5) continue; const k = sp * (1 - d / r / 1.5) * Math.min(1, .5 * Math.sqrt(b.im) + .35); b.vx += dx / d * k; b.vy += dy / d * k; b.vz += dz / d * k; b.wx += rnd(-3, 3); b.wz += rnd(-3, 3); b.sleep = b.calm = 0; b.cr = 0; }
 }
 // hull against standing walls: at speed it goes straight through, from a standstill the engine has to lean on it first
@@ -48,8 +57,9 @@ export function ram(mv, dt) {
   for (const h of houses) { if (Math.hypot(h.x - mv.x, h.z - mv.z) > h.r + 5.5) continue;
     for (const s of h.segs) { if (!s.live) continue; const ex = s.x - mv.x, ez = s.z - mv.z; if (ex * ex + ez * ez > 38) continue; const c = Math.cos(s.ry), q = Math.sin(s.ry); let hit = false;
       for (const l of [-2.6, 0, 2.6]) { const dx = mv.x + l * sn - s.x, dz = mv.z + l * cs - s.z, a = dx * c - dz * q, b = dx * q + dz * c; if (Math.hypot(Math.max(0, Math.abs(a) - s.w / 2), Math.max(0, Math.abs(b) - .3)) < 2.02) { hit = true; break; } }
-      if (!hit) continue; const v = Math.abs(mv.v); if (v < 1.1) { if (!mv.thr) continue; s.load = (s.load || 0) + dt * (.6 + mv.power); if (s.load < .55) continue; }
-      breakSeg(s, -sn * sg, -cs * sg, Math.max(1.6, v * .85)); const k = clamp(.015 + s.h * .02, 0, .15); mv.v *= 1 - k; mv.pv -= sg * k * .35; mv.rv += rnd(-1, 1) * k * .4; mv.onWall?.(k, v); } }
+      if (!hit) continue; const v = Math.abs(mv.v); const e = v * v * RAM, need = s.hp; if (v < 1.1) { if (mv.thr) { s.dt = (s.dt || 0) + dt; if (s.dt > .4) { hitSeg(s, .85 * s.dt * mv.power, -sn * sg, -cs * sg, 1.6, Math.random() < .5); s.dt = 0; } } continue; }
+      // the blow spends the hull's kinetic energy: whatever the wall soaks up is speed lost
+      const down = hitSeg(s, e, -sn * sg, -cs * sg, Math.max(1.6, v * .85)), k = down ? 1 - Math.sqrt(Math.max(.02, 1 - need / e)) : .9; mv.v *= 1 - k; mv.pv -= sg * k * .35; mv.rv += rnd(-1, 1) * k * .4; mv.onWall?.(k, v); } }
 }
 const DX = [-1, 1], cells = new Map(), key = (x, z) => Math.floor(x / 1.5) * 8192 + Math.floor(z / 1.5);
 function contact(b, rx, ry, rz, nx, ny, nz, e, mu) { // impulse at one point against something immovable
