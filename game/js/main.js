@@ -6,6 +6,7 @@ import * as G from './combat.js';
 import * as CK from './cockpit.js';
 import * as SND from './audio.js';
 import * as WR from './wreck.js';
+import * as PL from './plant.js';
 import * as SC from './sculpt.js';
 const { P, game, enemies } = G, canvas = document.getElementById('c'), qp = new URLSearchParams(location.search);
 const R = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap; R.shadowMap.autoUpdate = false; R.outputColorSpace = T.LinearSRGBColorSpace; R.info.autoReset = false; R.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
@@ -90,6 +91,6 @@ export function frame(now) {
 (async () => {
   await Promise.all([document.fonts.load('20px Crt', '가A'), document.fonts.load('400 20px Panel', 'A'), FX.load(), document.fonts.load('400 20px Panel', 'A'), SC.load()]); CK.build(); W.skyEnv(R); CK.env(R); CK.refresh(); G.spawn(); resize(); W.scene.updateMatrixWorld(true); await Promise.all([R.compileAsync(W.scene, cSight), R.compileAsync(CK.scene, CK.cam), R.compileAsync(FX.fxScene, cSight)]); addEventListener('resize', resize); for (let i = 0; i < 60; i++) FX.update(.1, P.mv.pos);
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); setTimeout(() => location.reload(), 500); });
-  self.tank = { WR, P, game, enemies, G, W, FX, CK, K, frame, sim, get view1() { return cam1; }, set view1(v) { cam1 = v; if (!v) { orbit = yaw + .62; quarterCam(1); } }, set yaw(v) { yaw = v; }, set pitch(v) { pitch = v; }, begin, R, get Q() { return Q; }, set help(v) { help = v; }, set cur(v) { cur = v; }, setLast(t) { last = t; } };
+  self.tank = { WR, PL, P, game, enemies, G, W, FX, CK, K, frame, sim, get view1() { return cam1; }, set view1(v) { cam1 = v; if (!v) { orbit = yaw + .62; quarterCam(1); } }, set yaw(v) { yaw = v; }, set pitch(v) { pitch = v; }, begin, R, get Q() { return Q; }, set help(v) { help = v; }, set cur(v) { cur = v; }, setLast(t) { last = t; } };
   if (!qp.has('manual')) R.setAnimationLoop(frame); document.documentElement.dataset.ready = 1;
 })().catch(e => { console.error(e); const p = document.createElement('p'); p.textContent = '화면을 불러오지 못했습니다. WebGL 2를 지원하는 브라우저에서 새로고침해 주세요.'; document.body.append(p); });

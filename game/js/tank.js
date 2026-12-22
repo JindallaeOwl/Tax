@@ -1,6 +1,7 @@
 import { T, V, mat, Batch, clamp, lerp, damp, toward, wrap, rnd, loft, cbox, DET } from './util.js';
 import * as WR0 from './wreck.js';
-import { scene, ground, pushOut, props, BX, BZ } from './world.js';
+import * as PL from './plant.js';
+import { scene, ground, hullOut, props, BX, BZ } from './world.js';
 import * as FX from './fx.js';
 const NW = 7, WZ = i => -2.75 + i * .92, WR = .38, LN = 88;
 const loop = (() => { // side profile of the running gear: [z,y]
@@ -72,13 +73,14 @@ export class Mover {
     this.vy += (fy - 9.8) * dt; this.pv += (fp / 6.2 + this.acc * .20) * dt; this.rv += (fr / 2.4 - this.w * this.v * .10) * dt; this.pv *= 1 - .5 * dt; this.rv *= 1 - .8 * dt; this.y += this.vy * dt; this.pitch = clamp(this.pitch + this.pv * dt, -.6, .6); this.roll = clamp(this.roll + this.rv * dt, -.5, .5);
   }
   collide() {
-    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw); this.bump = 0; WR0.ram(this, this.sdt); for (const lz of [-2.6, 0, 2.6]) { const px = this.x + lz * sn, pz = this.z + lz * cs; if (pushOut(px, pz, 1.9, _o)) { this.x += _o.x; this.z += _o.z; const d = Math.hypot(_o.x, _o.z), into = -(_o.x * -sn + _o.z * -cs) / (d || 1) * this.v; if (into > .3) { this.bump = Math.max(this.bump, into); this.pv -= into * .05 * Math.sign(this.v); this.v *= 1 - .75 * clamp(into / (Math.abs(this.v) + .1)); } this.w += (_o.x * cs - _o.z * sn) * (lz > 0 ? .2 : -.2) * .5; } }
-    this.x = clamp(this.x, -BX, BX); this.z = clamp(this.z, -BZ, BZ);
-    for (const p of props) { if (!p.live) continue; const dx = p.x - this.x, dz = p.z - this.z; if (dx * dx + dz * dz > 28) continue; const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; if (Math.abs(lx) < 2.1 + p.r && Math.abs(lz) < 4.1 + p.r) { p.dir = Math.atan2(-sn * Math.sign(this.v || 1), -cs * Math.sign(this.v || 1)); p.moving = 1; const k = Math.abs(this.v); if (p.kind == 'drum') { p.vx = -sn * this.v * 1.3 + rnd(-1, 1); p.vz = -cs * this.v * 1.3 + rnd(-1, 1); p.vy = k * .3; } if (k > 1) this.crush?.(p); } }
+    const sn = Math.sin(this.yaw), cs = Math.cos(this.yaw); this.bump = 0; WR0.ram(this, this.sdt); PL.ram(this, this.sdt); if (hullOut(this.box(), _o)) { this.x += _o.x; this.z += _o.z; const d = Math.hypot(_o.x, _o.z), into = -(_o.x * -sn + _o.z * -cs) / (d || 1) * this.v; if (into > .3) { this.bump = Math.max(this.bump, into); this.pv -= into * .05 * Math.sign(this.v); this.v *= 1 - .75 * clamp(into / (Math.abs(this.v) + .1)); } this.w += clamp(_o.t * .18, -.12, .12); }
+    if (Math.abs(this.x) > BX || Math.abs(this.z) > BZ) this.v *= .5; this.x = clamp(this.x, -BX, BX); this.z = clamp(this.z, -BZ, BZ);
+    for (const p of props) { if (!p.live) continue; const dx = p.x - this.x, dz = p.z - this.z; if (dx * dx + dz * dz > 28) continue; const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; if (Math.abs(lx) < 2.1 + p.r && Math.abs(lz) < 4.1 + p.r) { p.dir = Math.atan2(-sn * Math.sign(this.v || 1), -cs * Math.sign(this.v || 1)); p.moving = 1; const k = Math.abs(this.v); if (p.kind == 'drum') { const ox = 1.95 + p.r - Math.abs(lx), oz = 4.05 + p.r - Math.abs(lz); if (ox > 0 && oz > 0) { const qx = ox < oz ? ox * (Math.sign(lx) || 1) : 0, qz = ox < oz ? 0 : oz * (Math.sign(lz) || 1); p.x += qx * cs + qz * sn; p.z += -qx * sn + qz * cs; } p.vx = -sn * this.v * 1.3 + rnd(-1, 1); p.vz = -cs * this.v * 1.3 + rnd(-1, 1); p.vy = k * .3; } if (k > 1) this.crush?.(p); } }
   }
+  box() { return { x: this.x, z: this.z, c: Math.cos(this.yaw), s: Math.sin(this.yaw), hx: 1.95, hz: 4.05 }; }
   recoil(k) { const r = this.tyaw; this.pv += Math.cos(r) * .52 * k; this.rv += Math.sin(r) * .72 * k * -1; this.v -= Math.cos(r) * .75 * k; this.rec = 1; }
   // turret drive with inertia; d is a world-space direction
-  aim(d, dt, rate = 1) { const l = _v.copy(d).applyQuaternion(_q.copy(this.quat).invert()), ty = Math.atan2(-l.x, -l.z), te = clamp(Math.asin(clamp(l.y, -1, 1)), -.17, .4); const e = wrap(ty - this.tyaw), mx = this.turRate * rate; const wv = clamp(e * 5, -mx, mx) ; this.tv = toward(this.tv, wv, 3.2 * dt * rate); this.tyaw = wrap(this.tyaw + this.tv * dt); const ee = te - this.el; this.ev = toward(this.ev, clamp(ee * 7, -.5, .5) * rate, 3 * dt); this.el = clamp(this.el + this.ev * dt, -.17, .4); return Math.hypot(e, ee); }
+  aim(d, dt, rate = 1) { const l = _v.copy(d).applyQuaternion(_q.copy(this.quat).invert()), ty = Math.atan2(-l.x, -l.z), te = clamp(Math.asin(clamp(l.y, -1, 1)), -.17, .4); const e = wrap(ty - this.tyaw), mx = this.turRate * rate, up = this.lift > 0, te2 = up ? Math.max(te, .38) : te; const wv = clamp(e * 5, -mx, mx) ; this.tv = toward(this.tv, wv, 3.2 * dt * rate); this.tyaw = wrap(this.tyaw + this.tv * dt); this.lift = Math.max(0, (this.lift || 0) - dt); const ee = te2 - this.el; this.ev = toward(this.ev, clamp(ee * 7, -.5, .5) * (up ? 2.2 : rate), (up ? 9 : 3) * dt); this.el = clamp(this.el + this.ev * dt, -.17, .4); return Math.hypot(e, ee); }
   pose() { this.quat.setFromEuler(_e.set(this.pitch, this.yaw, this.roll, 'YXZ')); this.pos.set(this.x, this.y, this.z); const m = this.m; m.root.position.copy(this.pos); m.root.quaternion.copy(this.quat); m.tur.rotation.y = this.tyaw; m.gun.rotation.x = this.el; m.root.updateMatrixWorld(true); }
   gear(dt) {
     const m = this.m; this.rec = Math.max(0, this.rec - dt * (this.rec > .8 ? 3 : 1.4)); m.barrel.position.z = .42 * (this.rec > .8 ? (1 - this.rec) * 5 : this.rec / .8);

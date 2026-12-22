@@ -3,6 +3,7 @@ export const scene = new T.Scene();
 export const SUN = V(-.62, .50, .46).normalize();
 export const obstacles = [];            // {k:'box'|'cyl', x,z,y,h, r | hx,hz,ry, live}
 export const houses = [];               // breakable masonry, see wreck.js
+export const plants = [];               // storage tanks and pipe racks, see plant.js
 export const props = [];                // crushable
 export const fires = [];                // long-burning wreckage {x,y,z,s}
 export const BX = 232, BZ = 290;        // edge of the battlefield
@@ -53,7 +54,7 @@ for (let i = 0; i < 18; i++) { const x = rr(-205, 205), z = rr(-54, 54); if (cle
 }
 
 // ---------- structures
-const steel = new Batch(), conc = new Batch(), corr = new Batch();
+let steel = new Batch(); const conc = new Batch(), corr = new Batch();
 const RUST = 0x7a4a2c, GREY = 0x77736a, DARK = 0x3a3733, CREAM = 0xa99d84, OCHRE = 0xa8752c, GREEN = 0x5d6650, RED = 0x7c3325, CON = 0x958a7a;
 const box = (x, z, hx, hz, h, ry = 0, y = ground(x, z), extra) => { const o = { k: 'box', x, z, y, h, hx, hz, ry, c: Math.cos(ry), s: Math.sin(ry), br: Math.hypot(hx, hz), live: 1, ...extra }; obstacles.push(o); return o; };
 const cyl = (x, z, r, h, y = ground(x, z), extra) => { const o = { k: 'cyl', x, z, y, h, r, br: r, live: 1, ...extra }; obstacles.push(o); return o; };
@@ -63,10 +64,10 @@ function ring(x, y, z, r, w = 1) { // catwalk with railing
   const n = 18; for (let i = 0; i < n; i++) { const a = i / n * 6.283, b = (i + 1) / n * 6.283, m = (a + b) / 2, L = 2 * (r + w) * Math.sin(Math.PI / n); steel.box(L, .08, w, x + Math.cos(m) * (r + w / 2), y, z + Math.sin(m) * (r + w / 2), DARK, -m + Math.PI / 2); const q = r + w; steel.box(L, .05, .05, x + Math.cos(m) * q, y + 1.05, z + Math.sin(m) * q, OCHRE, -m + Math.PI / 2); steel.box(.05, 1.05, .05, x + Math.cos(a) * q, y + .52, z + Math.sin(a) * q, OCHRE); }
 }
 function store(x, z, r, h, col) {
-  const y = ground(x, z) - .3; conc.cyl(r + 1, r + 1.4, .9, x, y + .3, z, CON, 32); steel.cyl(r, r, h, x, y + h / 2 + .6, z, col, 40); steel.cyl(.6, r + .1, r * .16, x, y + h + .6 + r * .08, z, col, 40);
+  const y = ground(x, z) - .3, keep = steel; conc.cyl(r + .5, r + .8, .9, x, y + .3, z, CON, 32); steel = new Batch(); steel.cyl(r, r, h, x, y + h / 2 + .6, z, col, 40); steel.cyl(.6, r + .1, r * .16, x, y + h + .6 + r * .08, z, col, 40);
   for (let i = 1; i < 5; i++) steel.cyl(r + .09, r + .09, .16, x, y + .6 + h * i / 5, z, col, 40); ring(x, y + h + .55, z, r - .1, .9);
   const n = 26; for (let i = 0; i < n; i++) { const a = i / n * 2.6 + r, yy = y + .8 + (h - .2) * i / n; steel.box(1, .07, .75, x + Math.cos(a) * (r + .5), yy, z + Math.sin(a) * (r + .5), DARK, -a); if (i % 2) steel.box(.05, 1, .05, x + Math.cos(a) * (r + .95), yy + .5, z + Math.sin(a) * (r + .95), OCHRE); }
-  cyl(x, z, r + .5, h + 1);
+  const o = cyl(x, z, r + .5, h + 1), S0 = { k: 'store', x, z, y, r, h, br: r, col, hp: 5, holes: [], o, solids: [o], b: steel }; o.brk = { k: 'store', s: S0 }; plants.push(S0); steel = keep;
 }
 function column(x, z, r, h, col = CREAM) {
   const y = ground(x, z); conc.cyl(r + .9, r + 1.1, 1.2, x, y + .5, z, CON, 16); steel.cyl(r, r, h, x, y + h / 2 + 1, z, col, 20); steel.add(new T.SphereGeometry(r, 20, 8, 0, 6.3, 0, 1.6), x, y + h + 1, z, 0, 0, 0, col);
@@ -74,15 +75,16 @@ function column(x, z, r, h, col = CREAM) {
   const a = rr(0, 6); steel.pipe([V(x, y + h + 1, z), V(x, y + h + 2.6, z), V(x + Math.cos(a) * (r + 1), y + h + 2.6, z + Math.sin(a) * (r + 1)), V(x + Math.cos(a) * (r + 1), y + 2, z + Math.sin(a) * (r + 1))], .24, GREY); cyl(x, z, r + .9, h + 2);
 }
 function rack(x1, z1, x2, z2, h = 7.2, w = 5) {
-  const d = Math.hypot(x2 - x1, z2 - z1), n = Math.round(d / 9), ux = (x2 - x1) / d, uz = (z2 - z1) / d, px = -uz * w / 2, pz = ux * w / 2, ry = Math.atan2(ux, uz); let pv;
+  const d = Math.hypot(x2 - x1, z2 - z1), n = Math.round(d / 9), ux = (x2 - x1) / d, uz = (z2 - z1) / d, px = -uz * w / 2, pz = ux * w / 2, ry = Math.atan2(ux, uz), Q = new T.Quaternion().setFromAxisAngle(V(0, 1, 0), ry), bx = [], tb = [];
+  const R0 = { k: 'rack', x: (x1 + x2) / 2, z: (z1 + z2) / 2, br: d / 2 + w, ux, uz, len: d / n, frames: [], spans: [], solids: [], bx, tb }; plants.push(R0);
+  const item = (L, size, p, q, col) => { const o = { L, i: L.length, size, p, q, col }; L.push(o); return o; }, along = (L, a, b, s, t, col) => { const D = V().subVectors(b, a), l = D.length(); return item(L, [s, t, l], a.clone().add(b).multiplyScalar(.5), new T.Quaternion().setFromRotationMatrix(new T.Matrix4().lookAt(V(), D, V(0, 1, 0))), col); };
   for (let i = 0; i <= n; i++) {
-    const x = x1 + ux * d * i / n, z = z1 + uz * d * i / n, y = ground(x, z), A = V(x + px, y + h, z + pz), B = V(x - px, y + h, z - pz);
-    for (const q of [A, B]) { steel.box(.34, h + 1.8, .34, q.x, y + h / 2 + .7, q.z, RUST, ry); conc.box(.9, .7, .9, q.x, y + .2, q.z, CON, ry); cyl(q.x, q.z, .45, h + 1.5); }
-    for (const e of [0, 1.7]) steel.beam(V(A.x, y + h + e, A.z), V(B.x, y + h + e, B.z), .24, RUST, .34);
-    if (pv) { for (const e of [0, 1.7]) { steel.beam(V(pv[0].x, pv[0].y + e, pv[0].z), V(A.x, A.y + e, A.z), .18, RUST, .28); steel.beam(V(pv[1].x, pv[1].y + e, pv[1].z), V(B.x, B.y + e, B.z), .18, RUST, .28); } if (i % 2) steel.beam(V(pv[0].x, pv[0].y - h + .8, pv[0].z), A, .1, DARK); }
-    pv = [A, B];
+    const x = x1 + ux * d * i / n, z = z1 + uz * d * i / n, y = ground(x, z), F = { x, z, y, hp: 1.3, items: [], posts: [], e: [V(x + px, y + h, z + pz), V(x - px, y + h, z - pz)] }, [A, B] = F.e; R0.frames.push(F);
+    for (const q of F.e) { F.items.push(item(bx, [.34, h + 1.8, .34], V(q.x, y + h / 2 + .7, q.z), Q, RUST)); conc.box(.9, .5, .9, q.x, y - .02, q.z, CON, ry); const o = cyl(q.x, q.z, .3, h + 1.5); o.brk = { k: 'post', R: R0, i }; F.posts.push(o); R0.solids.push(o); }
+    for (const e of [0, 1.7]) F.items.push(along(bx, V(A.x, y + h + e, A.z), V(B.x, y + h + e, B.z), .24, .34, RUST));
+    if (i) { const P0 = R0.frames[i - 1], s = { items: [], down: 0 }; R0.spans.push(s); for (const k of [0, 1]) for (const e of [0, 1.7]) s.items.push(along(bx, P0.e[k].clone().setY(P0.e[k].y + e), F.e[k].clone().setY(F.e[k].y + e), .18, .28, RUST)); s.o = box((x + P0.x) / 2, (z + P0.z) / 2, w / 2, d / n / 2, 2.9, ry, y + h + .8, { air: 1, brk: { k: 'bay', R: R0, i: i - 1 } }); }
   }
-  const cs = [GREY, CREAM, RUST, OCHRE, GREEN, GREY, RUST]; let o = -w / 2 + .6, k = 0; while (o < w / 2 - .4) { const r = rr(.14, .36), e = k % 2 ? 1.7 : 0; const f = o / (w / 2); steel.pipe([V(x1 + px * f, ground(x1, z1) + h + .2 + r + e, z1 + pz * f), V(x2 + px * f, ground(x2, z2) + h + .2 + r + e, z2 + pz * f)], r, cs[k++ % 7], 10); o += r * 2 + .3; }
+  const cs = [GREY, CREAM, RUST, OCHRE, GREEN, GREY, RUST]; let o = -w / 2 + .6, k = 0; while (o < w / 2 - .4) { const r = rr(.14, .36), e = k % 2 ? 1.7 : 0, f = o / (w / 2), at = F => V(F.x + px * f, F.y + h + .2 + r + e, F.z + pz * f); R0.spans.forEach((s, i) => s.items.push(along(tb, at(R0.frames[i]), at(R0.frames[i + 1]), r * 2, r * 2, cs[k % 7]))); k++; o += r * 2 + .3; }
 }
 function lattice(x, z, w, h, col = RUST, top) {
   const y = ground(x, z), n = Math.round(h / w), c = [[-1, -1], [1, -1], [1, 1], [-1, 1]], P = (i, t) => { const k = w / 2 * (1 - .45 * t); return V(x + c[i % 4][0] * k, y + h * t, z + c[i % 4][1] * k); };
@@ -124,7 +126,7 @@ function ruin(x, z, w, d, ry) {
 const BAG = [0x9a8562, 0x8c7856, 0xa38f6c];
 function bags(x, z, ry, n, rows = 2) { const c = Math.cos(ry), s = Math.sin(ry); for (let r = 0; r < rows; r++) for (let i = 0; i < n - r; i++) { const a = (i - (n - r - 1) / 2) * .78, X = x + a * c, Z = z - a * s; conc.add(cbox(.82, .3, .48, .13), X, ground(X, Z) + .12 + r * .26, Z, rr(-.08, .08), ry + rr(-.12, .12), rr(-.06, .06), BAG[R() * 3 | 0]); } }
 function bunker(x, z, dir) { const y = ground(x, z) - .5, a = dir > 0 ? 0 : Math.PI, k = Math.cos(a), sl = loft([[-5.4, -4.6], [5.4, -4.6], [5.4, 4.2], [-5.4, 4.2]], [[-4.3, -3.2], [4.3, -3.2], [4.6, 3.6], [-4.6, 3.6]], 0, 2.1), cap = loft([[-4.7, -3.7], [4.7, -3.7], [4.8, 3.7], [-4.8, 3.7]], [[-3.8, -2.4], [3.8, -2.4], [4.2, 3.2], [-4.2, 3.2]], 2.6, 3.7); conc.add(sl, x, y, z, 0, a, 0, CON).add(cap, x, y, z, 0, a, 0, CON); conc.box(8.2, .8, 5.6, x, y + 2.3, z + .5 * k, 0x1c1815); for (const u of [-2.3, 2.3]) conc.box(.7, .7, .9, x + u, y + 2.3, z - 3 * k, CON); steel.cyl(.25, .25, 1.3, x + 2.5, y + 4.2, z + 2 * k, DARK); steel.cyl(.03, .05, 4, x - 3, y + 5.4, z + 2 * k, DARK, 5); box(x, z, 4.9, 4.2, 3.4); bags(x - 6.5, z - 3.6 * k, 0, 4, 3); bags(x + 6.5, z - 3.6 * k, 0, 4, 3); }
-function hedgehog(x, z) { const y = ground(x, z) + .75, a = rr(0, 6.28), p = (u, v, w) => V(x + (u * Math.cos(a) + w * Math.sin(a)) * .85, y + v * .85, z + (w * Math.cos(a) - u * Math.sin(a)) * .85); for (const [u, v, w] of [[1, 1, .3], [-1, 1, .4], [.1, .75, -1.2]]) steel.beam(p(-u, -v, -w), p(u, v, w), .16, RUST, .2); cyl(x, z, .75, 1.4); }
+function hedgehog(x, z) { const y = ground(x, z) + .75, a = rr(0, 6.28), p = (u, v, w) => V(x + (u * Math.cos(a) + w * Math.sin(a)) * .85, y + v * .85, z + (w * Math.cos(a) - u * Math.sin(a)) * .85); for (const [u, v, w] of [[1, 1, .3], [-1, 1, .4], [.1, .75, -1.2]]) steel.beam(p(-u, -v, -w), p(u, v, w), .16, RUST, .2); cyl(x, z, .95, 1.4); }
 function tooth(x, z) { const y = ground(x, z); conc.cyl(.28, 1.0, 1.7, x, y + .55, z, CON, 4, 0, rr(.7, .87)); cyl(x, z, .8, 1.35); }
 // burnt-out hulls from earlier attacks
 function hulk(x, z, ry, burn) { const y = ground(x, z) - .1, n = groundN(x, z), rx = clamp(-(n.x * Math.sin(ry) + n.z * Math.cos(ry)) * -.9, -.25, .25), c = Math.cos(ry), s = Math.sin(ry), B = 0x30261f, at = (a, b) => [x + a * c + b * s, z - a * s + b * c]; steel.add(loft([[-1.3, -3.2], [1.3, -3.2], [1.3, 3.3], [-1.3, 3.3]], [[-1.9, -3.6], [1.9, -3.6], [1.9, 3.7], [-1.9, 3.7]], .35, 1.1), x, y, z, rx, ry, 0, B).add(loft([[-1.9, -3.7], [1.9, -3.7], [1.9, 3.7], [-1.9, 3.7]], [[-1.6, -2], [1.6, -2], [1.75, 3.5], [-1.75, 3.5]], 1.1, 1.6), x, y, z, rx, ry, 0, B); for (const e of [-1, 1]) { const [X, Z] = at(e * 1.6, 0); steel.add(cbox(.6, .85, 6.9, .25), X, y + .45, Z, rx, ry, 0, 0x231d19); } const off = R() < .4, [tx, tz] = off ? at(3.4, 1.5) : at(0, -.2), ta = ry + rr(-1.6, 1.6), ty = off ? ground(tx, tz) + .1 : y + 1.6; steel.add(loft([[-1.4, -1.5], [1.4, -1.5], [1.5, 1.6], [-1.5, 1.6]], [[-.9, -.8], [.9, -.8], [1.1, 1.4], [-1.1, 1.4]], 0, .9), tx, ty, tz, off ? .5 : .05, ta, off ? .2 : .08, B); const bx = Math.sin(ta), bz = Math.cos(ta); steel.beam(V(tx - bx * 1.2, ty + .5, tz - bz * 1.2), V(tx - bx * 5.2, ty + (off ? -.1 : .1), tz - bz * 5.2), .22, B); box(x, z, 1.9, 3.7, 1.7, ry); if (burn) fires.push({ x, y: y + 1.6, z, s: 1.1 }); }
@@ -148,6 +150,14 @@ for (const s of [1, -1]) {
 }
 { let n = 0; while (n < 15) { const x = rr(-205, 205), z = rr(-68, 68); if (!clear(x, z, 5) || Math.abs(x - roadX(z)) < 9 || gapAt(x) < 7 || obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.br + 7)) continue; hulk(x, z, rr(0, 6.28), n < 5); n++; } }
 
+// steel pieces that can come loose are instanced, so a falling part is the same mesh it was while standing
+export const mPiece = mat({ metal: .45, rough: .62, piece: 1, dust: .5 }), unitBox = new T.BoxGeometry(1, 1, 1), unitTube = new T.CylinderGeometry(.5, .5, 1, 14).rotateX(Math.PI / 2);
+{ const M4 = new T.Matrix4(), cl = new T.Color(), sm2 = mat({ vc: 1, metal: .45, rough: .62 }), dead = mat({ metal: .4, rough: .85, side: T.DoubleSide, color: 0x33291f, wear: 1.6, heat: .45, rust: 0x5e3018 });
+  for (const q of plants) if (q.k == 'store') {
+    q.mesh = q.b.mesh(sm2); q.b = null; const g = new T.CylinderGeometry(q.r, q.r, 1, 56, 5, true), p = g.attributes.position; // torn stump: ragged rim, bulged and folded outwards
+    for (let i = 0; i < p.count; i++) { const X = p.getX(i), Z = p.getZ(i), t = p.getY(i) + .5, a = Math.atan2(Z, X), u = noise(Math.cos(a) * 3.2 + q.x, Math.sin(a) * 3.2 + q.z), v = noise(Math.cos(a) * 11 + q.z, Math.sin(a) * 11), hh = 1.3 + u * u * q.h * .75 + v * 1.1, f = 1 + t * t * (.02 + .16 * v); p.setXYZ(i, X * f, t * hh, Z * f); }
+    g.computeVertexNormals(); q.wreck = new T.Mesh(g, dead); q.wreck.position.set(q.x, q.y + .5, q.z); q.wreck.castShadow = q.wreck.receiveShadow = true; q.wreck.visible = false; scene.add(q.mesh, q.wreck);
+  } else for (const [L, g] of [[q.bx, unitBox], [q.tb, unitTube]]) { const m = new T.InstancedMesh(g, mPiece, L.length); L.forEach((o, i) => { o.m = m; m.setMatrixAt(i, M4.compose(o.p, o.q, V(...o.size))); m.setColorAt(i, cl.set(o.col)); }); m.castShadow = m.receiveShadow = true; m.boundingSphere = new T.Sphere(V(q.x, ground(q.x, q.z) + 4, q.z), q.br + 14); scene.add(m); } }
 const mSteel = mat({ vc: 1, metal: .45, rough: .62 }), mConc = mat({ vc: 1, det: DET.conc, metal: 0, rough: .92, scale: .25, rust: 0x5d5042, dust: .6, heat: .15 }), mCorr = mat({ vc: 1, det: DET.corr, metal: .4, rough: .6, scale: .2, bump: .05, wear: 1.25 });
 scene.add(...steel.chunks(mSteel, 60), ...conc.chunks(mConc, 60), ...corr.chunks(mCorr, 60)); for (const b of [steel, conc, corr]) b.p = b.n = b.c = b.e = null; // the merged copies are all that is needed now
 
@@ -187,8 +197,32 @@ export function rayStatic(o, d, max, skipLow = 0) {
   return hit ? { d: best, o: hit, n, p: V().copy(o).addScaledVector(d, best) } : null;
 }
 // push a circle out of static geometry; returns impact normal*depth or null
-const HC = 16, hash = new Map(), hkey = (i, j) => i * 4096 + j; for (const b of obstacles) { const r = b.br + 4; for (let i = Math.floor((b.x - r) / HC); i <= Math.floor((b.x + r) / HC); i++) for (let j = Math.floor((b.z - r) / HC); j <= Math.floor((b.z + r) / HC); j++) { const k = hkey(i, j); hash.has(k) ? hash.get(k).push(b) : hash.set(k, [b]); } }
-export function pushOut(x, z, r, out) { let any = false; out.x = out.z = 0; const near = hash.get(hkey(Math.floor(x / HC), Math.floor(z / HC))); if (near) for (const b of near) { if (!b.live || b.h < .5) continue; const dx = x + out.x - b.x, dz = z + out.z - b.z; if (dx * dx + dz * dz > (b.br + r) ** 2) continue; if (b.k == 'cyl') { const d = Math.hypot(dx, dz) || .01, q = b.r + r - d; if (q > 0) { out.x += dx / d * q; out.z += dz / d * q; any = true; } } else { const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c, cx = clamp(lx, -b.hx, b.hx), cz = clamp(lz, -b.hz, b.hz); let ux = lx - cx, uz = lz - cz, d = Math.hypot(ux, uz), q; if (d > r) continue; if (d < 1e-4) { const a = b.hx - Math.abs(lx), c = b.hz - Math.abs(lz); if (a < c) { ux = Math.sign(lx) || 1; uz = 0; q = a + r; } else { ux = 0; uz = Math.sign(lz) || 1; q = c + r; } } else { ux /= d; uz /= d; q = r - d; } out.x += (ux * b.c + uz * b.s) * q; out.z += (-ux * b.s + uz * b.c) * q; any = true; } } return any; }
+const HC = 16, hash = new Map(), hkey = (i, j) => i * 4096 + j; for (const b of obstacles) { const r = b.br + 5; for (let i = Math.floor((b.x - r) / HC); i <= Math.floor((b.x + r) / HC); i++) for (let j = Math.floor((b.z - r) / HC); j <= Math.floor((b.z + r) / HC); j++) { const k = hkey(i, j); hash.has(k) ? hash.get(k).push(b) : hash.set(k, [b]); } }
+export function pushOut(x, z, r, out) { let any = false; out.x = out.z = 0; const near = hash.get(hkey(Math.floor(x / HC), Math.floor(z / HC))); if (near) for (const b of near) { if (!b.live || b.air || b.h < .5) continue; const dx = x + out.x - b.x, dz = z + out.z - b.z; if (dx * dx + dz * dz > (b.br + r) ** 2) continue; if (b.k == 'cyl') { const d = Math.hypot(dx, dz) || .01, q = b.r + r - d; if (q > 0) { out.x += dx / d * q; out.z += dz / d * q; any = true; } } else { const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c, cx = clamp(lx, -b.hx, b.hx), cz = clamp(lz, -b.hz, b.hz); let ux = lx - cx, uz = lz - cz, d = Math.hypot(ux, uz), q; if (d > r) continue; if (d < 1e-4) { const a = b.hx - Math.abs(lx), c = b.hz - Math.abs(lz); if (a < c) { ux = Math.sign(lx) || 1; uz = 0; q = a + r; } else { ux = 0; uz = Math.sign(lz) || 1; q = c + r; } } else { ux /= d; uz /= d; q = r - d; } out.x += (ux * b.c + uz * b.s) * q; out.z += (-ux * b.s + uz * b.c) * q; any = true; } } return any; }
+
+// overlap of two oriented rectangles {x,z,c,s,hx,hz}: least push that moves a clear of b, or null
+export function sat(a, b, o = {}) {
+  const dx = a.x - b.x, dz = a.z - b.z; o.d = 1e9;
+  for (let k = 0; k < 4; k++) { const q = k < 2 ? a : b, ax = k & 1 ? q.s : q.c, az = k & 1 ? q.c : -q.s, t = dx * ax + dz * az, p = a.hx * Math.abs(ax * a.c - az * a.s) + a.hz * Math.abs(ax * a.s + az * a.c) + b.hx * Math.abs(ax * b.c - az * b.s) + b.hz * Math.abs(ax * b.s + az * b.c) - Math.abs(t); if (p <= 0) return null; if (p < o.d) { o.d = p; const g = t < 0 ? -1 : 1; o.nx = ax * g; o.nz = az * g; } }
+  return o;
+}
+const _s1 = {}, _h1 = {};
+// whole hull footprint against static geometry; out gets the push and the turning moment it causes
+export function hullOut(h, out) {
+  out.x = out.z = out.t = 0; let any = false; const near = hash.get(hkey(Math.floor(h.x / HC), Math.floor(h.z / HC))); if (!near) return false; const a = Object.assign(_h1, h);
+  for (let it = 0; it < 2; it++) for (const b of near) {
+    if (!b.live || b.air || b.h < .5) continue; const dx = b.x - a.x, dz = b.z - a.z; if (dx * dx + dz * dz > (b.br + 4.6) ** 2) continue; let nx, nz, d, rx, rz;
+    if (b.k == 'cyl') { const lx = dx * a.c - dz * a.s, lz = dx * a.s + dz * a.c, cx = clamp(lx, -a.hx, a.hx), cz = clamp(lz, -a.hz, a.hz); let ux = cx - lx, uz = cz - lz, l = Math.hypot(ux, uz); if (l >= b.r) continue; if (l < 1e-4) { const p = a.hx - Math.abs(lx), q = a.hz - Math.abs(lz); if (p < q) { ux = -(Math.sign(lx) || 1); uz = 0; d = p + b.r; } else { ux = 0; uz = -(Math.sign(lz) || 1); d = q + b.r; } } else { ux /= l; uz /= l; d = b.r - l; } nx = ux * a.c + uz * a.s; nz = -ux * a.s + uz * a.c; rx = cx * a.c + cz * a.s; rz = -cx * a.s + cz * a.c; }
+    else { if (!sat(a, b, _s1)) continue; nx = _s1.nx; nz = _s1.nz; d = _s1.d; const lx = -dx * b.c + dz * b.s, lz = -dx * b.s - dz * b.c, cx = clamp(lx, -b.hx, b.hx), cz = clamp(lz, -b.hz, b.hz); rx = dx + cx * b.c + cz * b.s; rz = dz - cx * b.s + cz * b.c; }
+    a.x += nx * d; a.z += nz * d; out.x += nx * d; out.z += nz * d; out.t += (rz * nx - rx * nz) * d; any = true;
+  } return any;
+}
+// a lump (sphere) against static geometry, top faces included; f(nx, ny, nz, depth) per contact
+export function lumpOut(x, y, z, r, f) {
+  const near = hash.get(hkey(Math.floor(x / HC), Math.floor(z / HC))); if (!near) return; for (const b of near) { if (!b.live || b.air || b.h < .5) continue; const dx = x - b.x, dz = z - b.z, up = b.y + b.h - y + r; if (up <= 0 || dx * dx + dz * dz > (b.br + r) ** 2) continue; let nx, nz, d;
+    if (b.k == 'cyl') { const l = Math.hypot(dx, dz) || .01; d = b.r + r - l; if (d <= 0) continue; nx = dx / l; nz = dz / l; } else { const lx = dx * b.c - dz * b.s, lz = dx * b.s + dz * b.c, p = b.hx + r - Math.abs(lx), q = b.hz + r - Math.abs(lz); if (p <= 0 || q <= 0) continue; const g = Math.sign(p < q ? lx : lz) || 1; d = Math.min(p, q); nx = p < q ? b.c * g : b.s * g; nz = p < q ? -b.s * g : b.c * g; }
+    up < d ? f(0, 1, 0, up) : f(nx, 0, nz, d); }
+}
 
 // ---------- nav grid + A* (binary heap)
 const NG = 150, NC = 4, blocked = new Uint8Array(NG * NG), cell = v => clamp(Math.floor(v / NC + NG / 2), 0, NG - 1), pos = i => (i - NG / 2 + .5) * NC;
